@@ -58,4 +58,8 @@ public class MatchmakingEntity {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    /** Séquence du dernier événement du ticket appliqué. */
+    @Column(name = "version", nullable = false)
+    private long version;
 }

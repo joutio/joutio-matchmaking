@@ -2,11 +2,12 @@ package com.joutio.matchmaking.domain.event;
 
 import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.microservice.core.domain.model.i18n.Language;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.Set;
 
-public interface MatchmakingEvent {
+public sealed interface MatchmakingEvent {
 
     String matchmakingId();
 
@@ -17,8 +18,8 @@ public interface MatchmakingEvent {
             String topicId,
             int rating,
             Set<Language> languages,
-            TopicLanguageCoverage topicCoverage,
-            Set<String> excludedPlayerIds,
+            @Nullable TopicLanguageCoverage topicCoverage,
+            @Nullable Set<String> excludedPlayerIds,
             Instant startedAt,
             Instant deadlineAt
     ) implements MatchmakingEvent {
@@ -34,7 +35,7 @@ public interface MatchmakingEvent {
     record MatchmakingMatchedEvent(
             String matchmakingId,
             String opponentId,
-            String roomId,
+            @Nullable String roomId,
             boolean vsBot,
             Instant matchedAt
     ) implements MatchmakingEvent {

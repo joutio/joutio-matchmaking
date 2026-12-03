@@ -7,6 +7,7 @@ import com.joutio.matchmaking.domain.model.RoomOrigin;
 import com.joutio.matchmaking.domain.model.RoomPlayer;
 import com.joutio.matchmaking.domain.model.RoomReminderStage;
 import com.joutio.matchmaking.domain.model.RoomStatus;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.List;
@@ -22,7 +23,7 @@ import java.util.Set;
  * façade (aucune I/O dans la saga). Les étapes de préparation asynchrones portent leur résultat
  * pour que la saga le mémorise sans relire un read model.
  */
-public interface RoomEvent {
+public sealed interface RoomEvent {
 
     String roomId();
 
@@ -35,11 +36,11 @@ public interface RoomEvent {
             String roomId,
             String topicId,
             String initiatorId,
-            String opponentId,
+            @Nullable String opponentId,
             boolean vsBot,
-            String botDifficulty,
+            @Nullable String botDifficulty,
             RoomOrigin origin,
-            String sourceGameId,
+            @Nullable String sourceGameId,
             RoomStatus status,
             Instant expiresAt,
             Instant createdAt)
@@ -50,7 +51,7 @@ public interface RoomEvent {
             String roomId,
             String topicId,
             String initiatorId,
-            String opponentId,
+            @Nullable String opponentId,
             RoomOrigin origin,
             Instant expiresAt,
             Instant acceptedAt)
@@ -61,7 +62,7 @@ public interface RoomEvent {
             String roomId,
             String topicId,
             String initiatorId,
-            String opponentId,
+            @Nullable String opponentId,
             RoomOrigin origin,
             Instant declinedAt)
             implements RoomEvent {}
@@ -77,9 +78,9 @@ public interface RoomEvent {
     record RoomEnteredEvent(
             String roomId,
             String playerId,
-            RoomPlayer player,
+            @Nullable RoomPlayer player,
             Instant enteredAt,
-            String presenceId,
+            @Nullable String presenceId,
             Set<String> roomPlayerIds)
             implements RoomEvent {}
 
@@ -126,8 +127,8 @@ public interface RoomEvent {
             String roomId,
             String playerId,
             Instant leftAt,
-            String presenceId,
-            RoomLeaveReason reason,
+            @Nullable String presenceId,
+            @Nullable RoomLeaveReason reason,
             Set<String> roomPlayerIds)
             implements RoomEvent {}
 
@@ -142,10 +143,10 @@ public interface RoomEvent {
             String targetId,
             RoomReminderStage stage,
             String topicId,
-            String sourceGameId,
+            @Nullable String sourceGameId,
             Instant expiresAt,
             Instant remindedAt,
-            Instant remindableAt)
+            @Nullable Instant remindableAt)
             implements RoomEvent {}
 
     record RoomCancelledEvent(

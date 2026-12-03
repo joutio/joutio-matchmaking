@@ -80,6 +80,7 @@ public class MatchmakingJpaAdapter implements MatchmakingPoolPort, MatchmakingRe
         entity.setCreatedAt(matchmaking.createdAt());
         entity.setDeadlineAt(matchmaking.deadlineAt());
         entity.setUpdatedAt(matchmaking.updatedAt());
+        entity.setVersion(matchmaking.version());
         repository.save(entity);
     }
 

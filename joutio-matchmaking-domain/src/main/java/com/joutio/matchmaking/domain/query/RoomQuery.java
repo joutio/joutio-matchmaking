@@ -5,28 +5,17 @@ package com.joutio.matchmaking.domain.query;
  */
 public interface RoomQuery {
 
-    record GetRoomById(String roomId) implements RoomQuery {
-    }
-
-    /** Salles non terminales du joueur : invitations reçues et envoyées, salles en attente ou en préparation. */
-    record GetMyOpenRooms(String playerId) implements RoomQuery {
-    }
-
     /**
-     * Une salle en ressource ({@link com.joutio.matchmaking.domain.model.RoomResponse}), puis sa valeur entière à chaque
-     * changement public.
+     * Une salle ({@link com.joutio.matchmaking.domain.model.Room}), {@code null} tant que la projection ne l'a pas
+     * écrite ou après sa purge, puis ses {@code RoomEvent} en {@code EventEnvelope}.
      */
     record GetRoomQuery(String roomId) implements RoomQuery {
     }
 
     /**
-     * Salles non terminales du joueur ({@link com.joutio.matchmaking.domain.model.RoomsByPlayerResponse}), puis chaque
-     * entrée ou sortie en {@code EventEnvelope<RoomsByPlayerEventResponse>}.
+     * Salles non terminales du joueur (invitations reçues et envoyées, salles en attente ou en préparation), lues une
+     * fois : chacune se suit ensuite par {@link GetRoomQuery}.
      */
     record GetRoomsByPlayerQuery(String playerId) implements RoomQuery {
-    }
-
-    /** Flux de la salle : l'historique, puis chaque événement émis au commit (vue vivante). */
-    record GetRoomEventsQuery(String roomId) implements RoomQuery {
     }
 }

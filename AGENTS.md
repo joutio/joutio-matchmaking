@@ -93,29 +93,28 @@ Les deux agrégats sont **éphémères** : un état terminal est gardé 2 min (`
 - `PlayerBlockRoomHandler` : sur `PlayerBlockedEvent` (player), annule les salles `INVITED` ou `WAITING_PLAYERS` entre
   les deux joueurs (invité ou participant), au nom de leur initiateur (`PLAYER_BLOCKED`).
 
-## Requêtes vivantes
+## Lectures fournies
 
-- **Flux des salles et des tickets** : `LiveStreamHandler`, groupe local `matchmaking-live`
-  (`joutio.axon.local-groups`), émet chaque événement à `GetRoomEventsQuery` ou `GetMatchmakingEventsQuery` au commit
-  de la commande, sans Kafka. Le BFF les relaie sur `/topic/rooms/{id}` et `/topic/matchmaking/tickets/{id}`.
-- **Salle en ressource** ([ADR 0002](../../docs/backend/decisions/0002-vues-servies-bff-passerelle.md)) :
-  `GetRoomQuery` → `RoomResponse` (ids du sujet et des joueurs, statut, présences, échéances, `version` = séquence de
-  l'agrégat, colonne `version` de `room_entry`), puis la salle entière émise par `RoomProjection` à chaque
-  changement public : acceptée, refusée, entrée, sortie, relance d'invitation, étape de préparation, partie créée,
-  terminée, annulée, expirée, échouée. Les étapes internes (sujet vérifié, relance de présence) n'avancent que la
-  version.
-- **Salles du joueur** : `GetRoomsByPlayerQuery` → `RoomsByPlayerResponse { playerId, rooms, version }` (salles non
-  terminales), puis `RoomsByPlayerEventResponse` : `Added(room)` à la création (initiateur, invité) et à l'entrée du
-  premier venu par le lien, `Removed(roomId)` à l'état terminal. Version : compteur `rooms_by_player_version` (upsert qui
-  verrouille la ligne), émis par `RoomsByPlayerService` depuis la projection. Toute écriture d'une salle passe par la
-  projection, sinon ses abonnés restent sur l'ancienne valeur.
+Standard de l'[avenant du 2026-12-03](../../docs/backend/decisions/0002-vues-servies-bff-passerelle.md#avenant-du-2026-12-03--le-record-du-domaine-et-ses-événements) :
+les lectures renvoient les records du domaine `Room` et `Matchmaking`, tels que `RoomProjection` et
+`MatchmakingProjection` les tiennent. Chaque événement s'y applique (`Room.apply`, `Matchmaking.apply`, `version` =
+séquence), puis la projection l'émet en `EventEnvelope` aux abonnés de la ressource, au commit. La purge supprime la
+ligne et s'émet aussi. Aucun `*Response`, aucune lecture de l'event store, aucun groupe local. Toute écriture d'une
+salle ou d'un ticket passe par sa projection, sinon ses abonnés restent sur l'ancienne valeur.
+
+| Requête | Usage |
+|---|---|
+| `GetRoomQuery(roomId)` | **requête vivante** (`room` au catalogue du BFF) : la salle, `null` tant que la projection ne l'a pas écrite ou après sa purge, puis ses `RoomEvent` |
+| `GetRoomsByPlayerQuery(playerId)` | `List<Room>` des salles non terminales du joueur, invitations comprises ; lue une fois (`GET /api/rooms`, gardes de création du BFF) |
+| `GetMatchmakingQuery(matchmakingId)` | **requête vivante** (`matchmaking`) : le ticket, `null` tant qu'il n'est pas écrit, puis ses `MatchmakingEvent` |
+
+La salle porte aussi la cadence d'appel de l'absent (`presenceRemindedBy`, `presenceRemindableAt`) et le motif d'un
+échec (`failureReason`) : le client n'a rien à replier en dehors du record.
 
 ## Contrats (`joutio-matchmaking-domain`)
 
-- Requêtes : `MatchmakingQuery` (`GetMatchmakingEventsQuery` : flux du ticket, requête vivante), `RoomQuery`
-  (`GetRoomById`, `GetMyOpenRooms` : salles non terminales du joueur, invitations comprises, `GetRoomQuery` et
-  `GetRoomsByPlayerQuery` : ressources, `GetRoomEventsQuery` : flux de la salle, requête vivante).
-- Ressources : `RoomResponse`, `RoomsByPlayerResponse`, `RoomsByPlayerEventResponse`.
+- Requêtes : `RoomQuery` (`GetRoomQuery`, `GetRoomsByPlayerQuery`), `MatchmakingQuery` (`GetMatchmakingQuery`).
+- Records servis : `Room`, `Matchmaking` ; événements scellés `RoomEvent`, `MatchmakingEvent`.
 - Événements utiles hors du service :
   - `RoomCreated/Accepted/Declined/Reminded/Cancelled/Expired/PurgedEvent` (notification, BFF) ;
   - `RoomCompletedEvent` (notification ; progression : badge Défis, par `origin` et `initiatorId`) ;

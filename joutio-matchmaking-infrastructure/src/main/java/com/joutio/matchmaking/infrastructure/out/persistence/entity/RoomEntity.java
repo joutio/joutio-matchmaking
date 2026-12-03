@@ -69,6 +69,15 @@ public class RoomEntity {
     @Column(name = "remindable_at")
     private Instant remindableAt;
 
+    @Column(name = "presence_reminded_by")
+    private String presenceRemindedBy;
+
+    @Column(name = "presence_remindable_at")
+    private Instant presenceRemindableAt;
+
+    @Column(name = "failure_reason")
+    private String failureReason;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 

@@ -54,6 +54,7 @@ public final class MatchmakingEntityMapper {
                 .createdAt(entity.getCreatedAt())
                 .deadlineAt(entity.getDeadlineAt())
                 .updatedAt(entity.getUpdatedAt())
+                .version(entity.getVersion())
                 .build();
     }
 }

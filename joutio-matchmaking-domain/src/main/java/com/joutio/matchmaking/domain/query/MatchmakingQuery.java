@@ -5,10 +5,10 @@ package com.joutio.matchmaking.domain.query;
  */
 public interface MatchmakingQuery {
 
-    record GetMatchmakingByIdQuery(String matchmakingId) implements MatchmakingQuery {
-    }
-
-    /** Flux du ticket : l'historique, puis chaque événement émis au commit (vue vivante). */
-    record GetMatchmakingEventsQuery(String matchmakingId) implements MatchmakingQuery {
+    /**
+     * Un ticket ({@link com.joutio.matchmaking.domain.model.Matchmaking}), {@code null} tant que la projection ne l'a
+     * pas écrit, puis ses {@code MatchmakingEvent} en {@code EventEnvelope}.
+     */
+    record GetMatchmakingQuery(String matchmakingId) implements MatchmakingQuery {
     }
 }

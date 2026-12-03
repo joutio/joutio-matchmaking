@@ -25,6 +25,9 @@ public final class RoomEntityMapper {
                 .createdAt(entity.getCreatedAt())
                 .expiresAt(entity.getExpiresAt())
                 .remindableAt(entity.getRemindableAt())
+                .presenceRemindedBy(entity.getPresenceRemindedBy())
+                .presenceRemindableAt(entity.getPresenceRemindableAt())
+                .failureReason(entity.getFailureReason())
                 .updatedAt(entity.getUpdatedAt())
                 .version(entity.getVersion())
                 .build();
@@ -48,6 +51,9 @@ public final class RoomEntityMapper {
         entity.setCreatedAt(room.createdAt());
         entity.setExpiresAt(room.expiresAt());
         entity.setRemindableAt(room.remindableAt());
+        entity.setPresenceRemindedBy(room.presenceRemindedBy());
+        entity.setPresenceRemindableAt(room.presenceRemindableAt());
+        entity.setFailureReason(room.failureReason());
         entity.setUpdatedAt(room.updatedAt());
         return entity;
     }

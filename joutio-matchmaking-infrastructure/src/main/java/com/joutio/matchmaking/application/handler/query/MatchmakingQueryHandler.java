@@ -1,36 +1,25 @@
 package com.joutio.matchmaking.application.handler.query;
 
-import com.joutio.matchmaking.domain.exception.MatchmakingExceptions;
 import com.joutio.matchmaking.domain.model.Matchmaking;
-import com.joutio.matchmaking.domain.port.out.MatchmakingEventStorePort;
 import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.query.MatchmakingQuery;
-import com.joutio.microservice.core.domain.model.event.EventEnvelope;
 import org.axonframework.queryhandling.QueryHandler;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-
+/** Lecture des tickets d'appariement, tels que la projection les tient. */
 @Component
 public class MatchmakingQueryHandler {
 
-    private final MatchmakingRepositoryPort matchmakingRepositoryPort;
-    private final MatchmakingEventStorePort matchmakingEventStorePort;
+    private final MatchmakingRepositoryPort tickets;
 
-    public MatchmakingQueryHandler(MatchmakingRepositoryPort matchmakingRepositoryPort,
-                                   MatchmakingEventStorePort matchmakingEventStorePort) {
-        this.matchmakingRepositoryPort = matchmakingRepositoryPort;
-        this.matchmakingEventStorePort = matchmakingEventStorePort;
+    public MatchmakingQueryHandler(MatchmakingRepositoryPort tickets) {
+        this.tickets = tickets;
     }
 
+    /** {@code null} tant que la projection n'a pas écrit le ticket, ou après sa purge. */
     @QueryHandler
-    public Matchmaking handle(MatchmakingQuery.GetMatchmakingByIdQuery query) {
-        return matchmakingRepositoryPort.findById(query.matchmakingId())
-                .orElseThrow(() -> new MatchmakingExceptions.MatchmakingNotFoundProblem(query.matchmakingId()));
-    }
-
-    @QueryHandler
-    public List<EventEnvelope> handle(MatchmakingQuery.GetMatchmakingEventsQuery query) {
-        return matchmakingEventStorePort.findEventEnvelopesByMatchmakingId(query.matchmakingId());
+    public @Nullable Matchmaking handle(MatchmakingQuery.GetMatchmakingQuery query) {
+        return tickets.findById(query.matchmakingId()).orElse(null);
     }
 }

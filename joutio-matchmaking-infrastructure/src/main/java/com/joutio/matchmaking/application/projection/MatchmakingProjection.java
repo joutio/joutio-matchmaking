@@ -1,94 +1,52 @@
 package com.joutio.matchmaking.application.projection;
 
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
+import com.joutio.matchmaking.domain.exception.MatchmakingExceptions;
 import com.joutio.matchmaking.domain.model.Matchmaking;
-import com.joutio.matchmaking.domain.model.MatchmakingStatus;
 import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
+import com.joutio.matchmaking.domain.query.MatchmakingQuery.GetMatchmakingQuery;
+import com.joutio.microservice.core.domain.model.event.EventEnvelope;
 import org.axonframework.config.ProcessingGroup;
 import org.axonframework.eventhandling.EventHandler;
+import org.axonframework.eventhandling.SequenceNumber;
+import org.axonframework.eventhandling.Timestamp;
+import org.axonframework.queryhandling.QueryUpdateEmitter;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.function.UnaryOperator;
+import java.time.Instant;
 
 /**
- * Read model « ticket » d'appariement (vue produit) ; sert aussi d'index au pool
- * ({@code status = SEARCHING}, sans ligne dans {@code matchmaking_claim}).
+ * Read model des tickets d'appariement, qui sert aussi d'index au pool ({@code status = SEARCHING}, sans ligne dans
+ * {@code matchmaking_claim}) : chaque {@link MatchmakingEvent} s'applique au ticket ({@link Matchmaking#apply}), qui est
+ * enregistré (supprimé à sa purge), puis l'événement est émis aux abonnés de {@link GetMatchmakingQuery} au commit.
  */
 @Component
 @ProcessingGroup("matchmaking-projection")
 public class MatchmakingProjection {
 
-    private final MatchmakingRepositoryPort repository;
+    private final MatchmakingRepositoryPort tickets;
+    private final QueryUpdateEmitter emitter;
 
-    public MatchmakingProjection(MatchmakingRepositoryPort repository) {
-        this.repository = repository;
+    public MatchmakingProjection(MatchmakingRepositoryPort tickets, QueryUpdateEmitter emitter) {
+        this.tickets = tickets;
+        this.emitter = emitter;
     }
 
     @EventHandler
     @Transactional
-    public void on(MatchmakingEvent.MatchmakingStartedEvent event) {
-        repository.save(Matchmaking.builder()
-                .matchmakingId(event.matchmakingId())
-                .playerId(event.playerId())
-                .topicId(event.topicId())
-                .rating(event.rating())
-                .languages(event.languages())
-                .vsBot(false)
-                .status(MatchmakingStatus.SEARCHING)
-                .createdAt(event.startedAt())
-                .deadlineAt(event.deadlineAt())
-                .updatedAt(event.startedAt())
-                .build());
-    }
-
-    @EventHandler
-    @Transactional
-    public void on(MatchmakingEvent.MatchmakingMatchedEvent event) {
-        update(event.matchmakingId(), matchmaking -> matchmaking.toBuilder()
-                .status(MatchmakingStatus.COMPLETED)
-                .opponentId(event.opponentId())
-                .roomId(event.roomId())
-                .vsBot(event.vsBot())
-                .updatedAt(event.matchedAt())
-                .build());
-    }
-
-    @EventHandler
-    @Transactional
-    public void on(MatchmakingEvent.MatchmakingCancelledEvent event) {
-        update(event.matchmakingId(), matchmaking -> matchmaking.toBuilder()
-                .status(MatchmakingStatus.CANCELLED)
-                .updatedAt(event.cancelledAt())
-                .build());
-    }
-
-    @EventHandler
-    @Transactional
-    public void on(MatchmakingEvent.MatchmakingFailedEvent event) {
-        update(event.matchmakingId(), matchmaking -> matchmaking.toBuilder()
-                .status(MatchmakingStatus.FAILED)
-                .updatedAt(event.failedAt())
-                .build());
-    }
-
-    @EventHandler
-    @Transactional
-    public void on(MatchmakingEvent.MatchmakingExpiredEvent event) {
-        update(event.matchmakingId(), matchmaking -> matchmaking.toBuilder()
-                .status(MatchmakingStatus.EXPIRED)
-                .updatedAt(event.expiredAt())
-                .build());
-    }
-
-    @EventHandler
-    @Transactional
-    public void on(MatchmakingEvent.MatchmakingPurgedEvent event) {
-        repository.deleteById(event.matchmakingId());
-    }
-
-    private void update(String matchmakingId, UnaryOperator<Matchmaking> transform) {
-        repository.findById(matchmakingId).ifPresent(matchmaking ->
-                repository.save(transform.apply(matchmaking)));
+    public void on(MatchmakingEvent event, @SequenceNumber long sequence, @Timestamp Instant at) {
+        if (event instanceof MatchmakingEvent.MatchmakingPurgedEvent) {
+            tickets.deleteById(event.matchmakingId());
+        } else {
+            tickets.save(event instanceof MatchmakingEvent.MatchmakingStartedEvent started
+                    ? Matchmaking.started(started, sequence)
+                    : tickets.findById(event.matchmakingId())
+                            .orElseThrow(() -> new MatchmakingExceptions.MatchmakingNotFoundProblem(
+                                    event.matchmakingId()))
+                            .apply(event, sequence));
+        }
+        emitter.emit(GetMatchmakingQuery.class, query -> query.matchmakingId().equals(event.matchmakingId()),
+                EventEnvelope.of(event.matchmakingId(), sequence, at, event));
     }
 }
