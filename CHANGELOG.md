@@ -1,3 +1,16 @@
+## [0.1.0](https://github.com/joutio/joutio-matchmaking/compare/v0.0.3...v0.1.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* **matchmaking:** RoomResponse, RoomsByPlayer*Response, GetRoomById,
+GetMyOpenRooms, GetRoomEventsQuery, GetMatchmakingEventsQuery and
+GetMatchmakingByIdQuery are removed, along with the matchmaking-live local
+group, the event store ports and the rooms_by_player_version table.
+
+### Features
+
+* **matchmaking:** serve the room and ticket records and their domain events ([9e29837](https://github.com/joutio/joutio-matchmaking/commit/9e2983738e641ff62b556e1e36f1df1621284c3c))
+
 ## [0.0.3](https://github.com/joutio/joutio-matchmaking/compare/v0.0.2...v0.0.3) (2026-12-03)
 
 ### Performance Improvements
