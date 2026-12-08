@@ -7,39 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class QuestionLevelRulesTest {
 
     @Test
-    void easy_below_ten() {
-        assertEquals(DrawnQuestionDifficulty.EASY, QuestionLevelRules.targetFor(1));
-        assertEquals(DrawnQuestionDifficulty.EASY, QuestionLevelRules.targetFor(9));
+    void tiers_followTheAverageTopicXp() {
+        assertEquals(DrawnQuestionDifficulty.EASY, QuestionLevelRules.targetForTopicXp(299));
+        assertEquals(DrawnQuestionDifficulty.MEDIUM, QuestionLevelRules.targetForTopicXp(300));
+        assertEquals(DrawnQuestionDifficulty.HARD, QuestionLevelRules.targetForTopicXp(1_000));
+        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetForTopicXp(2_500));
+        assertEquals(DrawnQuestionDifficulty.HARD, QuestionLevelRules.targetForTopicXp(2_000, 400));
     }
 
     @Test
-    void medium_from_ten_to_nineteen() {
-        assertEquals(DrawnQuestionDifficulty.MEDIUM, QuestionLevelRules.targetFor(10));
-        assertEquals(DrawnQuestionDifficulty.MEDIUM, QuestionLevelRules.targetFor(19));
-    }
-
-    @Test
-    void hard_from_twenty_to_thirty_nine() {
-        assertEquals(DrawnQuestionDifficulty.HARD, QuestionLevelRules.targetFor(20));
-        assertEquals(DrawnQuestionDifficulty.HARD, QuestionLevelRules.targetFor(39));
-    }
-
-    @Test
-    void expert_from_forty() {
-        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetFor(40));
-        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetFor(80));
-    }
-
-    @Test
-    void averages_both_human_levels() {
-        assertEquals(DrawnQuestionDifficulty.HARD, QuestionLevelRules.targetFor(30, 10));
-        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetFor(41, 42));
-    }
-
-    @Test
-    void ignores_missing_levels_and_defaults_to_medium() {
-        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetFor(50, null));
-        assertEquals(DrawnQuestionDifficulty.MEDIUM, QuestionLevelRules.targetFor((Integer) null));
-        assertEquals(DrawnQuestionDifficulty.MEDIUM, QuestionLevelRules.targetFor());
+    void ignoresTheBot() {
+        assertEquals(DrawnQuestionDifficulty.EXPERT, QuestionLevelRules.targetForTopicXp(3_000, null));
     }
 }

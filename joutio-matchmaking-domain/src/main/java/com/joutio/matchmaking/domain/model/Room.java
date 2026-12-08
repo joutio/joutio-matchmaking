@@ -111,11 +111,6 @@ public record Room(
         return next.toBuilder().version(version).build();
     }
 
-    /** {@code playerId} est un joueur de la salle (initiateur, invité ou participant). */
-    public boolean hasPlayer(String playerId) {
-        return playerId.equals(initiatorId) || playerId.equals(opponentId) || playerId.equals(participantId);
-    }
-
     private Room entered(RoomEvent.RoomEnteredEvent entered) {
         boolean isInitiator = entered.playerId().equals(initiatorId);
         String participant = !isInitiator && participantId == null ? entered.playerId() : participantId;
