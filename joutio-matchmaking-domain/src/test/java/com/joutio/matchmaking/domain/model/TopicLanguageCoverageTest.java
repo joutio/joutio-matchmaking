@@ -25,7 +25,6 @@ class TopicLanguageCoverageTest {
     @Test
     void approvedCountFor_unknownOrEmptyCombination_isZero() {
         assertEquals(0, coverage.approvedCountFor(Set.of()));
-        assertEquals(0, coverage.approvedCountFor(null));
         assertEquals(0, TopicLanguageCoverage.empty().approvedCountFor(Set.of(Language.FR)));
     }
 }

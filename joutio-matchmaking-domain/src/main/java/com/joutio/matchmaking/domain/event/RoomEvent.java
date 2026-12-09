@@ -1,181 +1,187 @@
 package com.joutio.matchmaking.domain.event;
 
-import com.joutio.matchmaking.domain.model.DrawnQuestion;
+import com.joutio.matchmaking.domain.identifier.GameIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.BotDifficulty;
+import com.joutio.matchmaking.domain.model.DrawnQuestions;
+import com.joutio.matchmaking.domain.model.PlayedQuestions;
+import com.joutio.matchmaking.domain.model.PlayerSnapshot;
 import com.joutio.matchmaking.domain.model.RoomCancelReason;
+import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomLeaveReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
-import com.joutio.matchmaking.domain.model.RoomPlayer;
 import com.joutio.matchmaking.domain.model.RoomReminderStage;
 import com.joutio.matchmaking.domain.model.RoomStatus;
+import org.jmolecules.event.types.DomainEvent;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Set;
 
 /**
- * Événements de la salle : invitation (défi, revanche), présence, préparation de la partie et fin. Les événements
- * qui changent la liste des salles d'un joueur portent ses destinataires ({@code roomPlayerIds} ou les deux
- * identifiants) pour que les consommateurs n'aient pas à relire la salle.
- *
- * <p>L'apparition d'un joueur ({@link RoomEnteredEvent}) porte à la
- * fois la présence, l'enregistrement du second humain et son snapshot de profil préparé par la
- * façade (aucune I/O dans la saga). Les étapes de préparation asynchrones portent leur résultat
- * pour que la saga le mémorise sans relire un read model.
+ * Faits de la salle : invitation, présence, préparation de la partie et fin. Ceux qui changent la liste des salles d'un
+ * joueur portent ses joueurs humains ({@code roomPlayerIds}) : les consommateurs ne relisent pas la salle.
  */
-public sealed interface RoomEvent {
+public sealed interface RoomEvent extends DomainEvent {
 
-    String roomId();
+    RoomIdentifier roomId();
 
     /**
-     * Salle ouverte. {@code status} vaut {@code INVITED} pour un défi ou une revanche (l'invité doit répondre), sinon
-     * {@code WAITING_PLAYERS}. {@code expiresAt} est l'échéance de cette première étape ; {@code sourceGameId} la
-     * partie d'origine d'une revanche.
+     * Salle ouverte : {@code INVITED} pour un défi ou une revanche, sinon {@code WAITING_PLAYERS}, jusqu'à
+     * {@code expiresAt}.
      */
     record RoomCreatedEvent(
-            String roomId,
-            String topicId,
-            String initiatorId,
-            @Nullable String opponentId,
-            boolean vsBot,
-            @Nullable String botDifficulty,
+            RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId,
+            @Nullable PlayerIdentifier inviteeId,
             RoomOrigin origin,
-            @Nullable String sourceGameId,
+            @Nullable BotDifficulty botDifficulty,
+            @Nullable GameIdentifier sourceGameId,
             RoomStatus status,
             Instant expiresAt,
-            Instant createdAt)
-            implements RoomEvent {}
+            Instant createdAt
+    ) implements RoomEvent {
+    }
 
     /** L'invité accepte : la salle attend les deux joueurs jusqu'à {@code expiresAt}. */
     record RoomAcceptedEvent(
-            String roomId,
-            String topicId,
-            String initiatorId,
-            @Nullable String opponentId,
+            RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId,
+            PlayerIdentifier inviteeId,
             RoomOrigin origin,
             Instant expiresAt,
-            Instant acceptedAt)
-            implements RoomEvent {}
+            Instant acceptedAt
+    ) implements RoomEvent {
+    }
 
     /** L'invité refuse : la salle se termine. */
     record RoomDeclinedEvent(
-            String roomId,
-            String topicId,
-            String initiatorId,
-            @Nullable String opponentId,
+            RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId,
+            PlayerIdentifier inviteeId,
             RoomOrigin origin,
-            Instant declinedAt)
-            implements RoomEvent {}
+            Instant declinedAt
+    ) implements RoomEvent {
+    }
 
     /**
-     * Un joueur apparaît dans la salle (présence temps réel, idempotent). {@code player} est {@code
-     * null} pour le bot (présence système, aucun profil à résoudre). {@code presenceId} : session
-     * temps réel qui porte la présence (nul pour le bot) ; un joueur déjà
-     * présent qui revient par une autre session ré-émet l'événement avec la nouvelle.
-     * {@code roomPlayerIds} : joueurs humains du salon après l'entrée (initiateur, invité, participant), pour
-     * notifier chacun sans relire la salle (2026-11-16).
+     * Un joueur entre dans la salle ; le premier venu d'un salon partagé en devient l'invité. {@code player} est son
+     * profil, {@code null} pour le bot d'un entraînement, présent dès la création.
      */
     record RoomEnteredEvent(
-            String roomId,
-            String playerId,
-            @Nullable RoomPlayer player,
-            Instant enteredAt,
-            @Nullable String presenceId,
-            Set<String> roomPlayerIds)
-            implements RoomEvent {}
+            RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            @Nullable PlayerSnapshot player,
+            Set<PlayerIdentifier> roomPlayerIds,
+            Instant enteredAt
+    ) implements RoomEvent {
+    }
 
-    /**
-     * Les deux joueurs sont présents : la préparation démarre immédiatement ({@code
-     * FETCHING_PLAYERS}) ; la partie est créée dès la fin de la préparation ({@link
-     * RoomQuestionsLoadedEvent}).
-     */
-    record RoomAllPlayersPresentEvent(String roomId, Instant presentAt) implements RoomEvent {}
+    /** Les deux joueurs sont présents : la préparation démarre. */
+    record RoomAllPlayersPresentEvent(RoomIdentifier roomId, Instant presentAt) implements RoomEvent {
+    }
 
-    /**
-     * Les profils des joueurs sont résolus : la préparation passe en {@code
-     * FETCHING_PLAYED_QUESTIONS} (résolution de l'historique des questions jouées).
-     */
-    record RoomPlayersLoadedEvent(String roomId, Instant loadedAt) implements RoomEvent {}
+    /** Les profils sont réunis : la salle cherche les questions déjà jouées. */
+    record RoomPlayersLoadedEvent(RoomIdentifier roomId, Instant loadedAt) implements RoomEvent {
+    }
 
-    /**
-     * Les questions déjà jouées par les joueurs sont résolues : la préparation passe en {@code
-     * FETCHING_QUESTIONS} (tirage filtré).
-     */
+    /** Les questions déjà jouées sont connues : la salle tire les questions. */
     record RoomPlayedQuestionsLoadedEvent(
-            String roomId, Set<String> playedQuestionIds, Instant loadedAt) implements RoomEvent {}
+            RoomIdentifier roomId,
+            PlayedQuestions playedQuestions,
+            Instant loadedAt
+    ) implements RoomEvent {
+    }
 
-    /**
-     * Les questions sont tirées : la préparation passe en {@code CREATING_GAME} ; la saga lance la
-     * création de la partie (fire-and-forget) et attend l'accusé {@link RoomGameCreatedEvent}.
-     */
-    record RoomQuestionsLoadedEvent(String roomId, List<DrawnQuestion> questions, Instant loadedAt)
-            implements RoomEvent {}
+    /** Les questions sont tirées : la salle vérifie le sujet puis crée la partie. */
+    record RoomQuestionsLoadedEvent(
+            RoomIdentifier roomId,
+            DrawnQuestions questions,
+            Instant loadedAt
+    ) implements RoomEvent {
+    }
 
-    /**
-     * La partie a été créée par le service game (accusé de {@code CreateGameCommand}) : la salle
-     * passe en {@code GAME_CREATED} et peut être clôturée.
-     */
-    record RoomGameCreatedEvent(String roomId, String gameId, Instant gameCreatedAt)
-            implements RoomEvent {}
+    /** Le sujet est toujours publié : la saga demande la création de la partie. */
+    record RoomTopicAvailableEvent(RoomIdentifier roomId, Instant checkedAt) implements RoomEvent {
+    }
 
-    /**
-     * Le joueur n'est plus présent (il reste participant). {@code reason} est nul pour les
-     * événements antérieurs aux canaux de présence. {@code roomPlayerIds} : joueurs humains du salon
-     * (2026-11-16).
-     */
+    /** Game a créé la partie. */
+    record RoomGameCreatedEvent(
+            RoomIdentifier roomId,
+            GameIdentifier gameId,
+            Instant gameCreatedAt
+    ) implements RoomEvent {
+    }
+
+    /** Le joueur n'est plus présent ; il reste dans la salle. */
     record RoomLeftEvent(
-            String roomId,
-            String playerId,
-            Instant leftAt,
-            @Nullable String presenceId,
-            @Nullable RoomLeaveReason reason,
-            Set<String> roomPlayerIds)
-            implements RoomEvent {}
+            RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            RoomLeaveReason reason,
+            Set<PlayerIdentifier> roomPlayerIds,
+            Instant leftAt
+    ) implements RoomEvent {
+    }
 
     /**
-     * Relance de {@code targetId} par {@code playerId}. En invitation, l'invitation est renvoyée (nouvelle entrée et
-     * push, prochaine relance à {@code remindableAt}) ; en présence, l'absent est appelé à rejoindre la salle
-     * (« wizz »). Aucun effet sur la préparation.
+     * {@code playerId} relance {@code targetId} : en invitation, le défi est renvoyé ; en présence, l'absent est appelé
+     * (« wizz »). Prochaine relance de ce joueur à {@code remindableAt}.
      */
     record RoomRemindedEvent(
-            String roomId,
-            String playerId,
-            String targetId,
+            RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            PlayerIdentifier targetId,
             RoomReminderStage stage,
-            String topicId,
-            @Nullable String sourceGameId,
+            TopicIdentifier topicId,
+            @Nullable GameIdentifier sourceGameId,
             Instant expiresAt,
             Instant remindedAt,
-            @Nullable Instant remindableAt)
-            implements RoomEvent {}
+            Instant remindableAt
+    ) implements RoomEvent {
+    }
 
     record RoomCancelledEvent(
-            String roomId,
-            String initiatorId,
+            RoomIdentifier roomId,
+            PlayerIdentifier initiatorId,
             RoomCancelReason reason,
-            Set<String> roomPlayerIds,
-            Instant cancelledAt)
-            implements RoomEvent {}
+            Set<PlayerIdentifier> roomPlayerIds,
+            Instant cancelledAt
+    ) implements RoomEvent {
+    }
 
-    /** La partie a été créée depuis la salle (le {@code gameId} est le deep link de l'arène). */
+    /** La partie est créée : {@code gameId} mène à l'arène. */
     record RoomCompletedEvent(
-            String roomId,
-            String gameId,
+            RoomIdentifier roomId,
+            GameIdentifier gameId,
             RoomOrigin origin,
-            String initiatorId,
-            Set<String> roomPlayerIds,
-            Instant completedAt)
-            implements RoomEvent {}
+            PlayerIdentifier initiatorId,
+            Set<PlayerIdentifier> roomPlayerIds,
+            Instant completedAt
+    ) implements RoomEvent {
+    }
 
-    /** La partie n'a pas pu être préparée : les joueurs présents sont informés de l'échec. */
-    record RoomFailedEvent(String roomId, String reason, Instant failedAt) implements RoomEvent {}
+    /** La partie n'a pas pu être préparée. */
+    record RoomFailedEvent(
+            RoomIdentifier roomId,
+            RoomFailureReason reason,
+            Instant failedAt
+    ) implements RoomEvent {
+    }
 
-    /** L'échéance de l'étape est passée : invitation sans réponse ou salle jamais lancée. */
-    record RoomExpiredEvent(String roomId, Set<String> roomPlayerIds, Instant expiredAt) implements RoomEvent {}
+    /** L'échéance de l'étape est passée : invitation sans réponse, ou salle jamais lancée. */
+    record RoomExpiredEvent(
+            RoomIdentifier roomId,
+            Set<PlayerIdentifier> roomPlayerIds,
+            Instant expiredAt
+    ) implements RoomEvent {
+    }
 
-    /** Purge après rétention : l'agrégat est supprimé et la projection supprime sa ligne. */
-    record RoomPurgedEvent(String roomId, Instant purgedAt) implements RoomEvent {}
-
-    record RoomTopicAvailabilityConfirmedEvent(String roomId, Instant confirmedAt)
-            implements RoomEvent {}
+    /** Purge après rétention : l'agrégat est supprimé, la projection supprime sa ligne. */
+    record RoomPurgedEvent(RoomIdentifier roomId, Instant purgedAt) implements RoomEvent {
+    }
 }

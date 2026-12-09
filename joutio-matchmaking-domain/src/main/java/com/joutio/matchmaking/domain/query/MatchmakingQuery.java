@@ -1,14 +1,11 @@
 package com.joutio.matchmaking.domain.query;
 
-/**
- * Queries de la recherche d'appariement public.
- */
-public interface MatchmakingQuery {
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
 
-    /**
-     * Un ticket ({@link com.joutio.matchmaking.domain.model.Matchmaking}), {@code null} tant que la projection ne l'a
-     * pas écrit, puis ses {@code MatchmakingEvent} en {@code EventEnvelope}.
-     */
-    record GetMatchmakingQuery(String matchmakingId) implements MatchmakingQuery {
+/** Requêtes des recherches d'appariement. */
+public sealed interface MatchmakingQuery {
+
+    /** Une recherche ({@link Matchmaking}), {@code null} avant sa projection, puis ses {@code MatchmakingEvent}. */
+    record GetMatchmakingQuery(MatchmakingIdentifier matchmakingId) implements MatchmakingQuery {
     }
 }

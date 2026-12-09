@@ -1,111 +1,116 @@
 package com.joutio.matchmaking.domain.aggregate;
 
-import com.joutio.axon.test.JoutioAxonMatchers;
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
+import com.joutio.matchmaking.domain.exception.MatchmakingProblems;
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.ExcludedPlayers;
+import com.joutio.matchmaking.domain.model.MatchmakingCancelReason;
+import com.joutio.matchmaking.domain.model.MatchmakingFailureReason;
+import com.joutio.matchmaking.domain.model.MatchmakingRules;
+import com.joutio.matchmaking.domain.model.Rating;
 import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.microservice.core.domain.model.i18n.Language;
 import org.axonframework.test.aggregate.AggregateTestFixture;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
+import java.time.Instant;
 import java.util.Set;
 
-/**
- * Test Axon in-memory de {@link MatchmakingAggregate} (recherche d'appariement public).
- */
 class MatchmakingAggregateTest {
 
-    private static final String MM_ID = "mm-1";
-    private static final String PLAYER = "player-1";
-    private static final String TOPIC = "topic-1";
-
-    private static final TopicLanguageCoverage COVERAGE = new TopicLanguageCoverage(List.of(
-            new TopicLanguageCoverage.LanguageCoverage(Set.of(Language.FR), 10),
-            new TopicLanguageCoverage.LanguageCoverage(Set.of(Language.EN), 8),
-            new TopicLanguageCoverage.LanguageCoverage(Set.of(Language.FR, Language.EN), 7)));
+    private static final Instant NOW = Instant.parse("2026-12-09T10:00:00Z");
+    private static final Instant LATER = NOW.plusSeconds(3);
+    private static final MatchmakingIdentifier TICKET = new MatchmakingIdentifier("ticket-1");
+    private static final PlayerIdentifier ALICE = new PlayerIdentifier("alice");
+    private static final PlayerIdentifier BOB = new PlayerIdentifier("bob");
+    private static final TopicIdentifier TOPIC = new TopicIdentifier("topic-1");
+    private static final RoomIdentifier ROOM = new RoomIdentifier("room-1");
+    private static final RoomIdentifier OTHER_ROOM = new RoomIdentifier("room-2");
+    private static final Rating RATING = new Rating(1_000);
+    private static final ExcludedPlayers EXCLUDED = new ExcludedPlayers(Set.of(BOB));
 
     private final AggregateTestFixture<MatchmakingAggregate> fixture =
             new AggregateTestFixture<>(MatchmakingAggregate.class);
 
     @Test
-    void create_appliesStartedEvent() {
+    void start_opensTheSearchWindow() {
         fixture.givenNoPriorActivity()
-                .when(new MatchmakingCommand.CreateMatchmakingCommand(
-                        MM_ID, PLAYER, TOPIC, 10, Set.of(Language.FR), COVERAGE, Set.of()))
-                .expectEventsMatching(JoutioAxonMatchers.singlePayloadMatching(
-                        MatchmakingEvent.MatchmakingStartedEvent.class,
-                        e -> ((MatchmakingEvent.MatchmakingStartedEvent) e).matchmakingId().equals(MM_ID)
-                                && COVERAGE.equals(((MatchmakingEvent.MatchmakingStartedEvent) e).topicCoverage())));
+                .when(new MatchmakingCommand.StartMatchmakingCommand(TICKET, ALICE, TOPIC, RATING, Set.of(Language.FR),
+                        TopicLanguageCoverage.empty(), EXCLUDED, NOW))
+                .expectEvents(started());
     }
 
     @Test
-    void match_appliesMatchedEvent() {
+    void match_endsTheSearch_andIsIdempotentForTheSameRoom() {
         fixture.given(started())
-                .when(new MatchmakingCommand.MarkMatchmakingMatchedCommand(MM_ID, "opponent-1", "room-1", false))
-                .expectEventsMatching(JoutioAxonMatchers.hasPayloadMatching(
-                        MatchmakingEvent.MatchmakingMatchedEvent.class,
-                        e -> "room-1".equals(((MatchmakingEvent.MatchmakingMatchedEvent) e).roomId())));
-    }
-
-    @Test
-    void matchIsIdempotentForSameRoom() {
+                .when(new MatchmakingCommand.MarkMatchmakingMatchedCommand(TICKET, BOB, ROOM, LATER))
+                .expectEvents(matched());
         fixture.given(started(), matched())
-                .when(new MatchmakingCommand.MarkMatchmakingMatchedCommand(MM_ID, "opponent-1", "room-1", false))
+                .when(new MatchmakingCommand.MarkMatchmakingMatchedCommand(TICKET, BOB, ROOM, LATER))
                 .expectNoEvents();
     }
 
     @Test
-    void cancelIsIgnoredAfterMatch() {
+    void match_inAnotherRoom_isRefused() {
         fixture.given(started(), matched())
-                .when(new MatchmakingCommand.CancelMatchmakingCommand(MM_ID, PLAYER, null))
+                .when(new MatchmakingCommand.MarkMatchmakingMatchedCommand(TICKET, BOB, OTHER_ROOM, LATER))
+                .expectException(MatchmakingProblems.MatchmakingNotSearchingProblem.class);
+    }
+
+    @Test
+    void cancel_keepsItsReason() {
+        fixture.given(started())
+                .when(new MatchmakingCommand.CancelMatchmakingCommand(TICKET, ALICE,
+                        MatchmakingCancelReason.PLAYER_LEFT, LATER))
+                .expectEvents(new MatchmakingEvent.MatchmakingCancelledEvent(TICKET,
+                        MatchmakingCancelReason.PLAYER_LEFT, LATER));
+    }
+
+    @Test
+    void cancel_byAnotherPlayer_isRefused() {
+        fixture.given(started())
+                .when(new MatchmakingCommand.CancelMatchmakingCommand(TICKET, BOB,
+                        MatchmakingCancelReason.PLAYER_CANCELLED, LATER))
+                .expectException(MatchmakingProblems.PlayerNotInMatchmakingProblem.class);
+    }
+
+    @Test
+    void cancel_afterMatch_isIgnored() {
+        fixture.given(started(), matched())
+                .when(new MatchmakingCommand.CancelMatchmakingCommand(TICKET, ALICE,
+                        MatchmakingCancelReason.PLAYER_CANCELLED, LATER))
                 .expectNoEvents();
     }
 
     @Test
-    void cancel_appliesCancelledEvent() {
+    void fail_andExpire_endTheSearchOnce() {
         fixture.given(started())
-                .when(new MatchmakingCommand.CancelMatchmakingCommand(MM_ID, PLAYER, null))
-                .expectEventsMatching(JoutioAxonMatchers.hasPayloadMatching(
-                        MatchmakingEvent.MatchmakingCancelledEvent.class,
-                        e -> ((MatchmakingEvent.MatchmakingCancelledEvent) e).matchmakingId().equals(MM_ID)));
+                .when(new MatchmakingCommand.FailMatchmakingCommand(TICKET, MatchmakingFailureReason.ROOM_FAILED, LATER))
+                .expectEvents(new MatchmakingEvent.MatchmakingFailedEvent(TICKET, MatchmakingFailureReason.ROOM_FAILED,
+                        LATER));
+        fixture.given(started(), new MatchmakingEvent.MatchmakingExpiredEvent(TICKET, LATER))
+                .when(new MatchmakingCommand.ExpireMatchmakingCommand(TICKET, LATER))
+                .expectNoEvents();
     }
 
     @Test
-    void cancel_byTheServer_keepsItsReason() {
-        fixture.given(started())
-                .when(new MatchmakingCommand.CancelMatchmakingCommand(
-                        MM_ID, PLAYER, MatchmakingCommand.CancelMatchmakingCommand.PLAYER_LEFT))
-                .expectEventsMatching(JoutioAxonMatchers.singlePayloadMatching(
-                        MatchmakingEvent.MatchmakingCancelledEvent.class,
-                        e -> "PLAYER_LEFT".equals(((MatchmakingEvent.MatchmakingCancelledEvent) e).reason())));
-    }
-
-    @Test
-    void fail_appliesFailedEvent() {
-        fixture.given(started())
-                .when(new MatchmakingCommand.FailMatchmakingCommand(MM_ID, "MATCHMAKING_ERROR"))
-                .expectEventsMatching(JoutioAxonMatchers.hasPayloadMatching(
-                        MatchmakingEvent.MatchmakingFailedEvent.class,
-                        e -> ((MatchmakingEvent.MatchmakingFailedEvent) e).matchmakingId().equals(MM_ID)));
-    }
-
-    @Test
-    void purge_leavesAggregateDeleted_soItCannotBeReloaded() {
-        fixture.given(started(), new MatchmakingEvent.MatchmakingPurgedEvent(MM_ID, java.time.Instant.now()))
-                .when(new MatchmakingCommand.CancelMatchmakingCommand(MM_ID, PLAYER, null))
-                .expectException(org.axonframework.modelling.command.AggregateNotFoundException.class);
+    void purge_deletesTheSearch() {
+        fixture.given(started(), matched())
+                .when(new MatchmakingCommand.PurgeMatchmakingCommand(TICKET, LATER))
+                .expectEvents(new MatchmakingEvent.MatchmakingPurgedEvent(TICKET, LATER))
+                .expectMarkedDeleted();
     }
 
     private static MatchmakingEvent.MatchmakingStartedEvent started() {
-        java.time.Instant now = java.time.Instant.now();
-        return new MatchmakingEvent.MatchmakingStartedEvent(
-                MM_ID, PLAYER, TOPIC, 10, Set.of(Language.FR), COVERAGE, Set.of(), now,
-                now.plus(java.time.Duration.ofSeconds(10)));
+        return new MatchmakingEvent.MatchmakingStartedEvent(TICKET, ALICE, TOPIC, RATING, Set.of(Language.FR),
+                TopicLanguageCoverage.empty(), EXCLUDED, NOW, NOW.plus(MatchmakingRules.SEARCH_WINDOW));
     }
 
     private static MatchmakingEvent.MatchmakingMatchedEvent matched() {
-        return new MatchmakingEvent.MatchmakingMatchedEvent(
-                MM_ID, "opponent-1", "room-1", false, java.time.Instant.now());
+        return new MatchmakingEvent.MatchmakingMatchedEvent(TICKET, BOB, ROOM, LATER);
     }
 }

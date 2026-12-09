@@ -1,346 +1,271 @@
 package com.joutio.matchmaking.application.saga;
 
-import com.joutio.matchmaking.domain.model.RoomOrigin;
-
-import static org.mockito.ArgumentMatchers.anySet;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-
 import com.joutio.game.domain.command.GameCommand;
-import com.joutio.game.domain.model.GameRules;
+import com.joutio.matchmaking.MatchmakingFixtures;
 import com.joutio.matchmaking.application.service.GamePreparationService;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.event.RoomEvent;
-import com.joutio.matchmaking.domain.model.DrawnQuestion;
-import com.joutio.matchmaking.domain.model.DrawnQuestionChoice;
-import com.joutio.matchmaking.domain.model.DrawnQuestionDifficulty;
-import com.joutio.matchmaking.domain.model.RoomDeadline;
+import com.joutio.matchmaking.domain.identifier.GameIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.QuestionIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.BotDifficulty;
+import com.joutio.matchmaking.domain.model.DrawnQuestions;
+import com.joutio.matchmaking.domain.model.PlayedQuestions;
+import com.joutio.matchmaking.domain.model.PlayerSnapshot;
+import com.joutio.matchmaking.domain.model.QuestionDifficulty;
+import com.joutio.matchmaking.domain.model.RoomCancelReason;
+import com.joutio.matchmaking.domain.model.RoomFailureReason;
+import com.joutio.matchmaking.domain.model.RoomOrigin;
+import com.joutio.matchmaking.domain.model.RoomRules;
 import com.joutio.matchmaking.domain.model.RoomStatus;
-import com.joutio.matchmaking.domain.model.RoomPlayer;
 import com.joutio.matchmaking.domain.port.out.PlayedQuestionsPort;
 import com.joutio.matchmaking.domain.port.out.QuestionDrawPort;
+import com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort;
 import com.joutio.microservice.core.domain.model.i18n.Language;
-
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-
-import org.axonframework.commandhandling.CommandMessage;
-import org.axonframework.test.matchers.Matchers;
 import org.axonframework.test.saga.SagaTestFixture;
-import org.hamcrest.Matcher;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.axonframework.test.matchers.Matchers.exactSequenceOf;
+import static org.axonframework.test.matchers.Matchers.andNoMore;
+import static org.axonframework.test.matchers.Matchers.messageWithPayload;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
 /**
- * Test in-memory de l'orchestration asynchrone de {@link RoomSaga} via {@link SagaTestFixture} :
- * profils portés par les événements d'apparition (aucune I/O), historique et tirage ramenés par
- * commande → événement (jamais de {@code join()} sur le thread du processor, jamais de mutation de
- * la saga depuis le callback).
+ * La préparation d'une salle : chaque requête non bloquante revient par une commande {@code Mark*} ou un échec, sans
+ * jamais modifier la saga depuis son callback.
  */
 class RoomSagaTest {
 
-    private static final String ROOM_ID = "room-1";
-    private static final String TOPIC = "topic-1";
-    private static final String INITIATOR = "initiator-1";
-    private static final String PARTICIPANT = "player-2";
-
-    private static final RoomPlayer INITIATOR_PLAYER =
-            new RoomPlayer(INITIATOR, "Alpha", Language.FR, 400, 200);
-    private static final RoomPlayer PARTICIPANT_PLAYER =
-            new RoomPlayer(PARTICIPANT, "Bravo", Language.EN, 300, 200);
+    private static final Instant NOW = Instant.parse("2026-12-09T10:00:00Z");
+    private static final RoomIdentifier ROOM = new RoomIdentifier("room-1");
+    private static final TopicIdentifier TOPIC = new TopicIdentifier("topic-1");
+    private static final PlayerIdentifier ALICE = new PlayerIdentifier("alice");
+    private static final PlayerIdentifier BOB = new PlayerIdentifier("bob");
+    private static final PlayerIdentifier BOT = new PlayerIdentifier("joutio-bot");
+    private static final PlayerSnapshot ALICE_PROFILE = MatchmakingFixtures.player("Alice", Language.FR, 2_000);
+    private static final PlayerSnapshot BOB_PROFILE = MatchmakingFixtures.player("Bob", Language.EN, 400);
+    private static final PlayedQuestions PLAYED = new PlayedQuestions(Set.of(new QuestionIdentifier("q-old")));
 
     private final PlayedQuestionsPort playedQuestionsPort = Mockito.mock(PlayedQuestionsPort.class);
     private final QuestionDrawPort questionDrawPort = Mockito.mock(QuestionDrawPort.class);
-
-    private final com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort topicAvailability =
-            Mockito.mock(com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort.class);
-
+    private final TopicAvailabilityPort topicAvailabilityPort = Mockito.mock(TopicAvailabilityPort.class);
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final SagaTestFixture<RoomSaga> fixture = new SagaTestFixture<>(RoomSaga.class);
 
-    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-
     RoomSagaTest() {
+        fixture.registerResource(Clock.fixed(NOW, ZoneOffset.UTC));
         fixture.registerResource(playedQuestionsPort);
         fixture.registerResource(questionDrawPort);
-        fixture.registerResource(topicAvailability);
-        when(topicAvailability.playable(TOPIC)).thenReturn(CompletableFuture.completedFuture(true));
+        fixture.registerResource(topicAvailabilityPort);
         fixture.registerResource(new GamePreparationService());
         fixture.registerResource(new RoomFailureRecorder(meterRegistry));
         fixture.registerResource(new RoomInvitationRecorder(meterRegistry));
-    }
-
-    private double failures(String reason) {
-        var counter = meterRegistry.find("joutio.room.failures").tag("reason", reason).counter();
-        return counter == null ? 0 : counter.count();
+        when(topicAvailabilityPort.published(TOPIC)).thenReturn(new CompletableFuture<>());
     }
 
     @Test
-    void allPlayersPresent_marksPlayersLoadedWithoutAnyQuery() {
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(allPresent())
-                .expectDispatchedCommands(new RoomCommand.MarkRoomPlayersLoadedCommand(ROOM_ID));
+    void bothPlayersPresent_marksThePlayersLoaded_withoutAnyQuery() {
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomAllPlayersPresentEvent(ROOM, NOW))
+                .expectDispatchedCommands(new RoomCommand.MarkRoomPlayersLoadedCommand(ROOM, NOW));
 
-        verifyNoInteractions(playedQuestionsPort, questionDrawPort);
+        verifyNoInteractions(playedQuestionsPort, questionDrawPort, topicAvailabilityPort);
     }
 
     @Test
-    void playersLoaded_resolvesPlayedQuestionsWithNonBlockingCallback() {
-        when(playedQuestionsPort.findPlayedQuestionIds(eq(TOPIC), anySet()))
-                .thenReturn(CompletableFuture.completedFuture(Set.of("q-1")));
+    void playersLoaded_bringsBackTheQuestionsPlayedByBothHumans() {
+        when(playedQuestionsPort.played(TOPIC, Set.of(ALICE, BOB))).thenReturn(CompletableFuture.completedFuture(PLAYED));
 
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .andThenAPublished(allPresent())
-                .whenPublishingA(playersLoaded())
-                .expectDispatchedCommands(
-                        new RoomCommand.MarkRoomPlayedQuestionsLoadedCommand(
-                                ROOM_ID, Set.of("q-1")));
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomPlayersLoadedEvent(ROOM, NOW))
+                .expectDispatchedCommands(new RoomCommand.MarkRoomPlayedQuestionsLoadedCommand(ROOM, PLAYED, NOW));
     }
 
     @Test
-    void playersLoaded_whenQueryFails_failsRoomInsteadOfBlocking() {
-        when(playedQuestionsPort.findPlayedQuestionIds(eq(TOPIC), anySet()))
-                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("bus down")));
+    void aBotRoom_onlyAsksTheHistoryOfItsHuman() {
+        when(playedQuestionsPort.played(TOPIC, Set.of(ALICE))).thenReturn(CompletableFuture.completedFuture(PLAYED));
 
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .andThenAPublished(allPresent())
-                .whenPublishingA(playersLoaded())
-                .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(ROOM_ID, "PLAYED_QUESTIONS_FAILED"));
-
-        assertThat(failures("PLAYED_QUESTIONS_FAILED")).isEqualTo(1);
+        fixture.givenAPublished(botRoomCreated())
+                .andThenAPublished(new RoomEvent.RoomEnteredEvent(ROOM, BOT, null, Set.of(ALICE), NOW))
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomPlayersLoadedEvent(ROOM, NOW))
+                .expectDispatchedCommands(new RoomCommand.MarkRoomPlayedQuestionsLoadedCommand(ROOM, PLAYED, NOW));
     }
 
     @Test
-    void playedQuestionsLoaded_whenDrawFails_failsRoomWithDrawReason() {
-        when(questionDrawPort.draw(eq(TOPIC), anySet(), any(), anySet()))
-                .thenReturn(
-                        CompletableFuture.failedFuture(
-                                new IllegalStateException("topic unavailable")));
-
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(playedQuestionsLoaded(Set.of()))
-                .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(ROOM_ID, "QUESTION_DRAW_FAILED"));
-
-        assertThat(failures("QUESTION_DRAW_FAILED")).isEqualTo(1);
-    }
-
-    @Test
-    void playedQuestionsLoaded_whenDrawTimesOut_failsRoomWithTimeoutReason() {
-        when(questionDrawPort.draw(eq(TOPIC), anySet(), any(), anySet()))
+    void aHistoryTimeout_failsTheRoom_andCountsIt() {
+        when(playedQuestionsPort.played(TOPIC, Set.of(ALICE, BOB)))
                 .thenReturn(CompletableFuture.failedFuture(new TimeoutException()));
 
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(playedQuestionsLoaded(Set.of()))
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomPlayersLoadedEvent(ROOM, NOW))
                 .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(ROOM_ID, "QUESTION_DRAW_TIMEOUT"));
+                        new RoomCommand.FailRoomCommand(ROOM, RoomFailureReason.PLAYED_QUESTIONS_TIMEOUT, NOW));
+
+        assertThat(failures(RoomFailureReason.PLAYED_QUESTIONS_TIMEOUT)).isEqualTo(1);
     }
 
     @Test
-    void playedQuestionsLoaded_drawsQuestions_withTopicXpDerivedPreferences() {
-        DrawnQuestion question = drawnQuestion("q-1");
-        when(questionDrawPort.draw(
-                        eq(TOPIC),
-                        eq(Set.of(Language.FR, Language.EN)),
-                        eq(DrawnQuestionDifficulty.MEDIUM),
-                        eq(Set.of("q-1"))))
-                .thenReturn(CompletableFuture.completedFuture(List.of(question)));
+    void theDraw_targetsTheAverageMastery_inBothLanguages() {
+        DrawnQuestions drawn = MatchmakingFixtures.questionsForAGame();
+        when(questionDrawPort.draw(TOPIC, Set.of(Language.FR, Language.EN), QuestionDifficulty.HARD, PLAYED))
+                .thenReturn(CompletableFuture.completedFuture(drawn));
 
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(playedQuestionsLoaded(Set.of("q-1")))
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomPlayedQuestionsLoadedEvent(ROOM, PLAYED, NOW))
+                .expectDispatchedCommands(new RoomCommand.MarkRoomQuestionsLoadedCommand(ROOM, drawn, NOW));
+    }
+
+    @Test
+    void tooFewQuestions_failTheRoom_withoutCheckingTheTopic() {
+        DrawnQuestions tooFew = new DrawnQuestions(List.of(MatchmakingFixtures.question("q-1")));
+
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomQuestionsLoadedEvent(ROOM, tooFew, NOW))
+                .expectDispatchedCommands(new RoomCommand.FailRoomCommand(
+                        ROOM,
+                        RoomFailureReason.TOPIC_NOT_AVAILABLE_IN_LANGUAGE,
+                        NOW));
+
+        verifyNoInteractions(topicAvailabilityPort);
+    }
+
+    @Test
+    void enoughQuestions_checkThatTheTopicIsStillPublished() {
+        when(topicAvailabilityPort.published(TOPIC)).thenReturn(CompletableFuture.completedFuture(true));
+
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomQuestionsLoadedEvent(ROOM, MatchmakingFixtures.questionsForAGame(), NOW))
+                .expectDispatchedCommands(new RoomCommand.MarkRoomTopicAvailableCommand(ROOM, NOW));
+    }
+
+    @Test
+    void anUnpublishedTopic_failsTheRoom() {
+        when(topicAvailabilityPort.published(TOPIC)).thenReturn(CompletableFuture.completedFuture(false));
+
+        fixture.givenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .whenPublishingA(new RoomEvent.RoomQuestionsLoadedEvent(ROOM, MatchmakingFixtures.questionsForAGame(), NOW))
+                .expectDispatchedCommands(new RoomCommand.FailRoomCommand(ROOM, RoomFailureReason.TOPIC_UNAVAILABLE, NOW));
+    }
+
+    @Test
+    void anAvailableTopic_createsTheGame_andWaitsForItsAcknowledgement() {
+        fixture.givenCurrentTime(NOW)
+                .andThenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .andThenAPublished(new RoomEvent.RoomQuestionsLoadedEvent(ROOM, MatchmakingFixtures.questionsForAGame(), NOW))
+                .whenPublishingA(new RoomEvent.RoomTopicAvailableEvent(ROOM, NOW))
+                .expectDispatchedCommandsMatching(exactSequenceOf(
+                        messageWithPayload(instanceOf(GameCommand.CreateGameCommand.class)),
+                        andNoMore()))
+                .expectScheduledDeadlineWithName(Deadline.ROOM_GAME_CREATION_TIMEOUT, Deadline.ROOM_GAME_CREATION);
+    }
+
+    @Test
+    void aMissingAcknowledgement_failsTheRoom() {
+        fixture.givenCurrentTime(NOW)
+                .andThenAPublished(created())
+                .andThenAPublished(entered(ALICE, ALICE_PROFILE))
+                .andThenAPublished(entered(BOB, BOB_PROFILE))
+                .andThenAPublished(new RoomEvent.RoomQuestionsLoadedEvent(ROOM, MatchmakingFixtures.questionsForAGame(), NOW))
+                .andThenAPublished(new RoomEvent.RoomTopicAvailableEvent(ROOM, NOW))
+                .whenTimeElapses(Deadline.ROOM_GAME_CREATION_TIMEOUT)
                 .expectDispatchedCommands(
-                        new RoomCommand.MarkRoomQuestionsLoadedCommand(ROOM_ID, List.of(question)));
+                        new RoomCommand.FailRoomCommand(ROOM, RoomFailureReason.GAME_CREATION_TIMEOUT, NOW));
     }
 
     @Test
-    void questionsLoaded_withEnoughQuestions_checksTopicThroughRoomCommand() {
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(questionsLoaded(sevenQuestions()))
-                .expectDispatchedCommands(
-                        new RoomCommand.ConfirmRoomTopicAvailabilityCommand(ROOM_ID));
+    void theGameCreated_completesTheRoom() {
+        fixture.givenAPublished(created())
+                .whenPublishingA(new RoomEvent.RoomGameCreatedEvent(ROOM, new GameIdentifier("game-1"), NOW))
+                .expectDispatchedCommands(new RoomCommand.CompleteRoomCommand(
+                        ROOM,
+                        new GameIdentifier("game-1"),
+                        NOW));
     }
 
     @Test
-    void questionsLoaded_withInsufficientQuestions_failsRoom() {
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(questionsLoaded(List.of(drawnQuestion("q-1"))))
-                .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(
-                                ROOM_ID, "TOPIC_NOT_AVAILABLE_IN_LANGUAGE"));
-    }
+    void anInvitation_expiresAtItsDueInstant_andIsCounted() {
+        Instant expiresAt = NOW.plus(RoomRules.INVITATION_EXPIRY);
+        fixture.givenCurrentTime(NOW)
+                .andThenAPublished(new RoomEvent.RoomCreatedEvent(ROOM, TOPIC, ALICE, BOB, RoomOrigin.CHALLENGE, null,
+                        null, RoomStatus.INVITED, expiresAt, NOW))
+                .whenTimeAdvancesTo(expiresAt)
+                .expectDispatchedCommands(new RoomCommand.ExpireRoomCommand(ROOM, expiresAt));
 
-    private static Matcher<? extends List<? super CommandMessage<?>>> createGameCommandMatching() {
-        return Matchers.matches(
-                commands ->
-                        commands.size() == 1
-                                && commands.getFirst() instanceof CommandMessage<?> message
-                                && message.getPayload()
-                                        instanceof GameCommand.CreateGameCommand command
-                                && TOPIC.equals(command.topicId())
-                                && command.questions().size() == GameRules.TOTAL_ROUNDS);
-    }
-
-    private static List<DrawnQuestion> sevenQuestions() {
-        return java.util.stream.IntStream.range(0, GameRules.TOTAL_ROUNDS)
-                .mapToObj(index -> drawnQuestion("q-" + index))
-                .toList();
-    }
-
-    private static DrawnQuestion drawnQuestion(String questionId) {
-        return new DrawnQuestion(questionId, Map.of(), null, "EASY", DrawnQuestionChoice.A);
-    }
-
-    private static RoomEvent.RoomCreatedEvent roomCreated() {
-        return new RoomEvent.RoomCreatedEvent(
-                ROOM_ID,
-                TOPIC,
-                INITIATOR,
-                null,
-                false,
-                null,
-                RoomOrigin.SHARED,
-                null,
-                RoomStatus.WAITING_PLAYERS,
-                Instant.now().plusSeconds(3600),
-                Instant.now());
+        assertThat(invitations("SENT")).isEqualTo(1);
     }
 
     @Test
-    void invitation_expiresAtItsOwnDeadline_thenAcceptanceMovesTheDeadline() {
-        Instant created = fixture.currentTime();
-        Instant invitationExpiry = created.plusSeconds(3600);
-        Instant roomExpiry = created.plusSeconds(86_400);
-        fixture.givenAggregate(ROOM_ID).published()
-                .whenPublishingA(new RoomEvent.RoomCreatedEvent(
-                        ROOM_ID, TOPIC, INITIATOR, PARTICIPANT, false, null, RoomOrigin.CHALLENGE, null,
-                        RoomStatus.INVITED, invitationExpiry, created))
-                .expectScheduledDeadlineWithName(invitationExpiry, RoomDeadline.ROOM_EXPIRY);
-        fixture.whenPublishingA(new RoomEvent.RoomAcceptedEvent(
-                        ROOM_ID, TOPIC, INITIATOR, PARTICIPANT, RoomOrigin.CHALLENGE, roomExpiry, created))
-                .expectScheduledDeadlineWithName(roomExpiry, RoomDeadline.ROOM_EXPIRY)
-                .expectNoScheduledDeadlineWithName(invitationExpiry, RoomDeadline.ROOM_EXPIRY);
+    void aCancelledInvitation_isCounted_andPurgedAfterItsRetention() {
+        fixture.givenAPublished(new RoomEvent.RoomCreatedEvent(ROOM, TOPIC, ALICE, BOB, RoomOrigin.CHALLENGE, null,
+                        null, RoomStatus.INVITED, NOW.plus(RoomRules.INVITATION_EXPIRY), NOW))
+                .whenPublishingA(new RoomEvent.RoomCancelledEvent(ROOM, ALICE, RoomCancelReason.PLAYER_CANCELLED,
+                        Set.of(ALICE, BOB), NOW))
+                .expectScheduledDeadlineWithName(Deadline.ROOM_RETENTION, Deadline.ROOM_PURGE)
+                .expectNoScheduledDeadlineWithName(NOW.plus(RoomRules.INVITATION_EXPIRY), Deadline.ROOM_EXPIRY);
+
+        assertThat(invitations("CANCELLED")).isEqualTo(1);
     }
 
-    @Test
-    void invitations_areCountedByOutcome() {
-        Instant created = fixture.currentTime();
-        fixture.givenAggregate(ROOM_ID).published(new RoomEvent.RoomCreatedEvent(
-                        ROOM_ID, TOPIC, INITIATOR, PARTICIPANT, false, null, RoomOrigin.REMATCH, "game-0",
-                        RoomStatus.INVITED, created.plusSeconds(10), created))
-                .whenPublishingA(new RoomEvent.RoomExpiredEvent(ROOM_ID, Set.of(INITIATOR, PARTICIPANT), created));
-
-        assertThat(invitations("REMATCH", "SENT")).isEqualTo(1);
-        assertThat(invitations("REMATCH", "EXPIRED")).isEqualTo(1);
+    private double failures(RoomFailureReason reason) {
+        Counter counter = meterRegistry.find(RoomFailureRecorder.METRIC).tag("reason", reason.name()).counter();
+        if (counter == null) {
+            return 0;
+        }
+        return counter.count();
     }
 
-    @Test
-    void sharedRoomCancellation_isNotAnInvitation() {
-        fixture.givenAggregate(ROOM_ID).published(roomCreated())
-                .whenPublishingA(new RoomEvent.RoomCancelledEvent(
-                        ROOM_ID, INITIATOR, com.joutio.matchmaking.domain.model.RoomCancelReason.PLAYER_CANCELLED,
-                        Set.of(INITIATOR), Instant.now()));
-
-        assertThat(meterRegistry.find("joutio.room.invitations").counters()).isEmpty();
+    private double invitations(String outcome) {
+        Counter counter = meterRegistry.find(RoomInvitationRecorder.METRIC).tag("outcome", outcome).counter();
+        if (counter == null) {
+            return 0;
+        }
+        return counter.count();
     }
 
-    private double invitations(String origin, String outcome) {
-        var counter = meterRegistry.find("joutio.room.invitations").tag("origin", origin).tag("outcome", outcome).counter();
-        return counter == null ? 0 : counter.count();
+    private static RoomEvent.RoomCreatedEvent created() {
+        return new RoomEvent.RoomCreatedEvent(ROOM, TOPIC, ALICE, BOB, RoomOrigin.MATCHMAKING, null, null,
+                RoomStatus.WAITING_PLAYERS, NOW.plus(RoomRules.WAITING_EXPIRY), NOW);
     }
 
-    @Test
-    void declinedInvitation_isPurgedAfterRetention() {
-        Instant created = fixture.currentTime();
-        fixture.givenAggregate(ROOM_ID).published(new RoomEvent.RoomCreatedEvent(
-                        ROOM_ID, TOPIC, INITIATOR, PARTICIPANT, false, null, RoomOrigin.CHALLENGE, null,
-                        RoomStatus.INVITED, created.plusSeconds(3600), created))
-                .whenPublishingA(new RoomEvent.RoomDeclinedEvent(
-                        ROOM_ID, TOPIC, INITIATOR, PARTICIPANT, RoomOrigin.CHALLENGE, created))
-                .expectScheduledDeadlineWithName(RoomDeadline.ROOM_RETENTION_DURATION, RoomDeadline.ROOM_PURGE)
-                .expectNoScheduledDeadlineWithName(created.plusSeconds(3600), RoomDeadline.ROOM_EXPIRY);
+    private static RoomEvent.RoomCreatedEvent botRoomCreated() {
+        return new RoomEvent.RoomCreatedEvent(ROOM, TOPIC, ALICE, BOT, RoomOrigin.BOT, BotDifficulty.NORMAL, null,
+                RoomStatus.WAITING_PLAYERS, NOW.plus(RoomRules.WAITING_EXPIRY), NOW);
     }
 
-    private static RoomEvent.RoomEnteredEvent entered(RoomPlayer player) {
-        return new RoomEvent.RoomEnteredEvent(ROOM_ID, player.playerId(), player, Instant.now(), null, Set.of());
-    }
-
-    private static RoomEvent.RoomAllPlayersPresentEvent allPresent() {
-        return new RoomEvent.RoomAllPlayersPresentEvent(ROOM_ID, Instant.now());
-    }
-
-    private static RoomEvent.RoomPlayersLoadedEvent playersLoaded() {
-        return new RoomEvent.RoomPlayersLoadedEvent(ROOM_ID, Instant.now());
-    }
-
-    private static RoomEvent.RoomPlayedQuestionsLoadedEvent playedQuestionsLoaded(
-            Set<String> playedQuestionIds) {
-        return new RoomEvent.RoomPlayedQuestionsLoadedEvent(
-                ROOM_ID, playedQuestionIds, Instant.now());
-    }
-
-    private static RoomEvent.RoomQuestionsLoadedEvent questionsLoaded(
-            List<DrawnQuestion> questions) {
-        return new RoomEvent.RoomQuestionsLoadedEvent(ROOM_ID, questions, Instant.now());
-    }
-
-    @Test
-    void questionsLoaded_whenTopicBecameDraft_doesNotCreateGame() {
-        when(topicAvailability.playable(TOPIC))
-                .thenReturn(CompletableFuture.completedFuture(false));
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(questionsLoaded(sevenQuestions()))
-                .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(ROOM_ID, "TOPIC_UNAVAILABLE"));
-    }
-
-    @Test
-    void questionsLoaded_whenTopicCheckFails_failsRoomWithCheckReason() {
-        when(topicAvailability.playable(TOPIC))
-                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("bus down")));
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .whenPublishingA(questionsLoaded(sevenQuestions()))
-                .expectDispatchedCommands(
-                        new RoomCommand.FailRoomCommand(ROOM_ID, "TOPIC_CHECK_FAILED"));
-    }
-
-    @Test
-    void confirmedTopic_createsGameFromPreparedSnapshot() {
-        fixture.givenAPublished(roomCreated())
-                .andThenAPublished(entered(INITIATOR_PLAYER))
-                .andThenAPublished(entered(PARTICIPANT_PLAYER))
-                .andThenAPublished(questionsLoaded(sevenQuestions()))
-                .whenPublishingA(
-                        new RoomEvent.RoomTopicAvailabilityConfirmedEvent(
-                                ROOM_ID, java.time.Instant.now()))
-                .expectDispatchedCommandsMatching(createGameCommandMatching());
+    private static RoomEvent.RoomEnteredEvent entered(PlayerIdentifier playerId, PlayerSnapshot profile) {
+        return new RoomEvent.RoomEnteredEvent(ROOM, playerId, profile, Set.of(ALICE, BOB), NOW);
     }
 }

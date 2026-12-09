@@ -1,31 +1,39 @@
 package com.joutio.matchmaking.domain.port.out;
 
-import com.joutio.matchmaking.domain.model.Room;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.query.Room;
+import org.jmolecules.architecture.hexagonal.SecondaryPort;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+/** Les salles servies, tenues par {@code RoomProjection}. */
+@SecondaryPort
 public interface RoomRepositoryPort {
 
     void save(Room room);
 
-    Optional<Room> findById(String roomId);
+    Optional<Room> findById(RoomIdentifier roomId);
 
-    /** Salles non terminales d'un joueur (initiateur, invité ou participant), les plus récentes d'abord. */
-    List<Room> findActiveByPlayerId(String playerId);
+    /** Les salles non terminées d'un joueur, les plus récentes d'abord. */
+    List<Room> findActiveByPlayer(PlayerIdentifier playerId);
 
-    /** Salles {@code INVITED} ou {@code WAITING_PLAYERS} qui réunissent les deux joueurs, dans un sens ou l'autre. */
-    List<Room> findOpenBetween(String playerId, String otherPlayerId);
+    /** Les salles {@code INVITED} ou {@code WAITING_PLAYERS} qui réunissent les deux joueurs. */
+    List<Room> findOpenBetween(PlayerIdentifier playerId, PlayerIdentifier otherPlayerId);
 
-    /** Salles {@code INVITED} ou {@code WAITING_PLAYERS} dont l'échéance est antérieure à {@code before}. */
-    List<String> findOpenIdsExpiredBefore(Instant before);
+    /** Les salles {@code WAITING_PLAYERS} où le joueur est présent. */
+    List<Room> findWaitingWherePresent(PlayerIdentifier playerId);
 
-    /** Salles en préparation ({@code FETCHING_*}, {@code CREATING_GAME}) sans mise à jour depuis {@code before}. */
-    List<String> findStalledPreparationIdsBefore(Instant before);
+    /** Les salles {@code INVITED} ou {@code WAITING_PLAYERS} dont l'échéance précède {@code before}. */
+    List<RoomIdentifier> findOpenExpiredBefore(Instant before);
 
-    /** Salles terminales sans mise à jour depuis {@code before} (purge perdue). */
-    List<String> findTerminalIdsBefore(Instant before);
+    /** Les salles en préparation sans changement depuis {@code before}. */
+    List<RoomIdentifier> findPreparingUpdatedBefore(Instant before);
 
-    void deleteById(String roomId);
+    /** Les salles terminées sans changement depuis {@code before} (purge perdue). */
+    List<RoomIdentifier> findTerminalUpdatedBefore(Instant before);
+
+    void deleteById(RoomIdentifier roomId);
 }

@@ -1,28 +1,31 @@
 package com.joutio.matchmaking.domain.port.out;
 
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
 import com.joutio.matchmaking.domain.model.MatchmakingCandidate;
+import com.joutio.matchmaking.domain.model.Rating;
+import org.jmolecules.architecture.hexagonal.SecondaryPort;
 
 import java.util.List;
 
 /**
- * Port sortant — pool de recherche d'appariement (index dérivé des recherches en cours).
- * <p>
- * Implémentation actuelle : Postgres (la projection {@code matchmaking_entry} sert d'index).
- * Un adaptateur Redis pourra remplacer cet index sans changer le domaine : l'agrégat reste la
- * source de vérité, le pool est reconstructible à partir des {@code MatchmakingStartedEvent}.
+ * Le pool des recherches en cours, lu dans les recherches servies. Reconstructible depuis les
+ * {@code MatchmakingStartedEvent} : un autre index pourrait le remplacer sans changer le domaine.
  */
+@SecondaryPort
 public interface MatchmakingPoolPort {
 
     /**
-     * Candidats compatibles : même sujet, Elo ±{@code ratingWindow}, exclusion d'un joueur,
-     * non réclamés. Les langues sont filtrées en aval (couverture par le thème).
+     * Les recherches en cours du sujet, d'un autre joueur, non réservées, à {@code MatchmakingRules.RATING_WINDOW} d'Elo
+     * au plus : Elo le plus proche, puis les plus anciennes d'abord. Les langues se filtrent ensuite.
      */
-    List<MatchmakingCandidate> candidates(String topicId, int rating, int ratingWindow, String excludePlayerId, int limit);
+    List<MatchmakingCandidate> candidates(TopicIdentifier topicId, Rating rating, PlayerIdentifier excludedPlayerId,
+                                          int limit);
 
     /**
-     * Réclame atomiquement la paire (recherche de l'initiateur, recherche candidate) : réussit
-     * seulement si aucune des deux n'est déjà réclamée. Une recherche appariée ne peut donc plus
-     * être prise par un tiers, même si l'index n'a pas encore vu son appariement.
+     * Réserve la paire en une fois : réussit seulement si aucune des deux recherches n'est déjà réservée. Une recherche
+     * appariée ne peut plus être prise par un tiers, même avant sa projection.
      */
-    boolean claimPair(String matchmakingId, String candidateMatchmakingId);
+    boolean claimPair(MatchmakingIdentifier matchmakingId, MatchmakingIdentifier candidateMatchmakingId);
 }

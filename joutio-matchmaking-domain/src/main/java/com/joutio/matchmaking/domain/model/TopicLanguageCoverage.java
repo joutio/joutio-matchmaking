@@ -1,27 +1,27 @@
 package com.joutio.matchmaking.domain.model;
 
 import com.joutio.microservice.core.domain.model.i18n.Language;
+import org.jmolecules.ddd.types.ValueObject;
 
 import java.util.List;
 import java.util.Set;
 
 /**
- * Photo de couverture linguistique d'un sujet, préparée par la façade à la création du ticket
- * (joutio-theme) puis portée par {@code MatchmakingStartedEvent} : la saga compare localement,
- * sans query bloquante — les événements restent auto-suffisants et le replay est déterministe.
+ * La couverture linguistique d'un sujet, préparée par le BFF (theme) au lancement d'une recherche et portée par
+ * {@code MatchmakingStartedEvent} : la saga compare localement, sans requête bloquante, et le rejeu reste déterministe.
  */
-public record TopicLanguageCoverage(
-        List<LanguageCoverage> combinations
-) {
+public record TopicLanguageCoverage(List<LanguageCoverage> combinations) implements ValueObject {
 
-    /**
-     * Nombre de questions approuvées disponibles dans <b>toutes</b> les langues de
-     * {@code languages} (sémantique stricte du comptage theme).
-     */
-    public record LanguageCoverage(
-            Set<Language> languages,
-            int approvedCount
-    ) {
+    /** Le nombre de questions approuvées dans toutes les langues de {@code languages}. */
+    public record LanguageCoverage(Set<Language> languages, int approvedCount) implements ValueObject {
+
+        public LanguageCoverage {
+            languages = Set.copyOf(languages);
+        }
+    }
+
+    public TopicLanguageCoverage {
+        combinations = List.copyOf(combinations);
     }
 
     public static TopicLanguageCoverage empty() {
@@ -29,13 +29,11 @@ public record TopicLanguageCoverage(
     }
 
     public int approvedCountFor(Set<Language> languages) {
-        if (combinations == null || languages == null || languages.isEmpty()) {
-            return 0;
+        for (LanguageCoverage coverage : combinations) {
+            if (coverage.languages().equals(languages)) {
+                return coverage.approvedCount();
+            }
         }
-        return combinations.stream()
-                .filter(coverage -> languages.equals(coverage.languages()))
-                .mapToInt(LanguageCoverage::approvedCount)
-                .findFirst()
-                .orElse(0);
+        return 0;
     }
 }

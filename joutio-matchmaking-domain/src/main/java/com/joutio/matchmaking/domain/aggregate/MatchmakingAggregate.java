@@ -2,143 +2,118 @@ package com.joutio.matchmaking.domain.aggregate;
 
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
-import com.joutio.matchmaking.domain.exception.MatchmakingExceptions;
-import com.joutio.matchmaking.domain.model.MatchmakingDeadline;
+import com.joutio.matchmaking.domain.exception.MatchmakingProblems;
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.model.MatchmakingRules;
 import com.joutio.matchmaking.domain.model.MatchmakingStatus;
-import org.apache.commons.lang3.StringUtils;
 import org.axonframework.commandhandling.CommandHandler;
 import org.axonframework.eventsourcing.EventSourcingHandler;
 import org.axonframework.modelling.command.AggregateIdentifier;
 import org.axonframework.modelling.command.AggregateLifecycle;
 import org.axonframework.spring.stereotype.Aggregate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.time.Instant;
-import java.util.Set;
-
-import static org.axonframework.modelling.command.AggregateLifecycle.apply;
+import org.jmolecules.ddd.types.AggregateRoot;
+import org.jspecify.annotations.Nullable;
 
 /**
- * MatchmakingAggregate — recherche d'un adversaire pour un duel public (« Défier le monde »).
- * <p>
- * File d'appariement pure : la saga associe deux recherches compatibles (même sujet, Elo proche,
- * langues couvertes par le sujet) et crée une <b>salle</b> ; elle ne prépare ni ne crée jamais la
- * partie (c'est le rôle de la salle). L'agrégat ne conserve que ce dont ses handlers ont besoin
- * (identifiant, joueur, statut, salle) : les critères d'appariement (sujet, Elo, langues) et
- * l'issue (adversaire, vsBot) vivent dans les événements, consommés par la saga et le read model.
+ * Une recherche d'adversaire pour un duel public. La saga apparie deux recherches compatibles et crée leur salle ;
+ * elle ne prépare jamais la partie. Les critères (sujet, Elo, langues) vivent dans {@code MatchmakingStartedEvent} :
+ * l'agrégat ne garde que son joueur, son statut et sa salle.
  */
 @Aggregate
-public class MatchmakingAggregate {
-
-    private static final Logger logger = LoggerFactory.getLogger(MatchmakingAggregate.class);
+public class MatchmakingAggregate implements AggregateRoot<MatchmakingAggregate, MatchmakingIdentifier> {
 
     @AggregateIdentifier
-    private String matchmakingId;
-    private String playerId;
+    private MatchmakingIdentifier matchmakingId;
+    private PlayerIdentifier playerId;
     private MatchmakingStatus status;
-    private String roomId;
+    private @Nullable RoomIdentifier roomId;
 
     protected MatchmakingAggregate() {
     }
 
+    @Override
+    public MatchmakingIdentifier getId() {
+        return matchmakingId;
+    }
+
     @CommandHandler
-    public MatchmakingAggregate(MatchmakingCommand.CreateMatchmakingCommand command) {
-        requirePlayerId(command.playerId(), command.matchmakingId());
-        requireTopicId(command.topicId(), command.matchmakingId());
-        logger.info("Starting matchmaking: matchmakingId={}, playerId={}, topicId={}, rating={}",
-                command.matchmakingId(), command.playerId(), command.topicId(), command.rating());
-        Instant now = Instant.now();
-        apply(new MatchmakingEvent.MatchmakingStartedEvent(
+    public MatchmakingAggregate(MatchmakingCommand.StartMatchmakingCommand command) {
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingStartedEvent(
                 command.matchmakingId(),
                 command.playerId(),
                 command.topicId(),
                 command.rating(),
                 command.languages(),
                 command.topicCoverage(),
-                command.excludedPlayerIds() == null ? Set.of() : Set.copyOf(command.excludedPlayerIds()),
-                now,
-                now.plus(MatchmakingDeadline.MATCHMAKING_DEADLINE_DURATION)));
+                command.excludedPlayers(),
+                command.startedAt(),
+                command.startedAt().plus(MatchmakingRules.SEARCH_WINDOW)));
     }
 
+    /** Sans effet sur une recherche terminée. */
     @CommandHandler
     public void handle(MatchmakingCommand.CancelMatchmakingCommand command) {
         if (status != MatchmakingStatus.SEARCHING) {
             return;
         }
-        if (!command.playerId().equals(playerId)) {
-            throw new MatchmakingExceptions.PlayerNotInMatchmakingProblem(matchmakingId, command.playerId());
-        }
-        String reason = command.reason() == null
-                ? MatchmakingCommand.CancelMatchmakingCommand.PLAYER_CANCELLED
-                : command.reason();
-        apply(new MatchmakingEvent.MatchmakingCancelledEvent(matchmakingId, reason, Instant.now()));
+        requireOwner(command.playerId());
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingCancelledEvent(
+                matchmakingId,
+                command.reason(),
+                command.cancelledAt()));
     }
 
+    /** Sans effet si la recherche a déjà abouti dans cette salle. */
     @CommandHandler
     public void handle(MatchmakingCommand.MarkMatchmakingMatchedCommand command) {
-        if (status == MatchmakingStatus.COMPLETED) {
-            if (command.roomId().equals(roomId)) {
-                return;
-            }
-            throw new MatchmakingExceptions.MatchmakingNotSearchingProblem(matchmakingId, status.name());
+        if (status == MatchmakingStatus.COMPLETED && command.roomId().equals(roomId)) {
+            return;
         }
-        if (status != MatchmakingStatus.SEARCHING) {
-            throw new MatchmakingExceptions.MatchmakingNotSearchingProblem(matchmakingId, status.name());
-        }
-        logger.info("Matching: matchmakingId={}, opponentId={}, roomId={}, vsBot={}",
-                matchmakingId, command.opponentId(), command.roomId(), command.vsBot());
-        apply(new MatchmakingEvent.MatchmakingMatchedEvent(
+        requireSearching();
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingMatchedEvent(
                 matchmakingId,
                 command.opponentId(),
                 command.roomId(),
-                command.vsBot(),
-                Instant.now()));
+                command.matchedAt()));
     }
 
-    /** Commande interne (saga, après rétention) : purge l'état terminal, l'agrégat est supprimé. */
-    @CommandHandler
-    public void handle(MatchmakingCommand.PurgeMatchmakingCommand command) {
-        logger.info("Purging matchmaking: matchmakingId={}", matchmakingId);
-        apply(new MatchmakingEvent.MatchmakingPurgedEvent(matchmakingId, Instant.now()));
-    }
-
+    /** Sans effet sur une recherche terminée. */
     @CommandHandler
     public void handle(MatchmakingCommand.FailMatchmakingCommand command) {
         if (status != MatchmakingStatus.SEARCHING) {
             return;
         }
-        logger.warn("Matchmaking failed: matchmakingId={}, reason={}", matchmakingId, command.reason());
-        apply(new MatchmakingEvent.MatchmakingFailedEvent(matchmakingId, command.reason(), Instant.now()));
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingFailedEvent(
+                matchmakingId,
+                command.reason(),
+                command.failedAt()));
     }
 
-    /**
-     * Commande interne (saga, à l'échéance) : la fenêtre de recherche s'écoule sans adversaire.
-     * Le ticket s'arrête ({@code EXPIRED}) sans créer de salle — le client propose alors de
-     * relancer une recherche ou de basculer sur un entraînement contre un robot.
-     */
+    /** Sans effet sur une recherche terminée : le client propose alors de relancer ou de s'entraîner. */
     @CommandHandler
     public void handle(MatchmakingCommand.ExpireMatchmakingCommand command) {
         if (status != MatchmakingStatus.SEARCHING) {
             return;
         }
-        logger.info("Matchmaking expired without opponent: matchmakingId={}", matchmakingId);
-        apply(new MatchmakingEvent.MatchmakingExpiredEvent(matchmakingId, Instant.now()));
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingExpiredEvent(matchmakingId, command.expiredAt()));
     }
 
-    // ============================ Event Sourcing ============================
+    @CommandHandler
+    public void handle(MatchmakingCommand.PurgeMatchmakingCommand command) {
+        AggregateLifecycle.apply(new MatchmakingEvent.MatchmakingPurgedEvent(matchmakingId, command.purgedAt()));
+    }
 
-    // ── Validateurs (requireXxx : nommés, appelés en tête de handler) ──
-
-    private static void requirePlayerId(String playerId, String matchmakingId) {
-        if (StringUtils.isBlank(playerId)) {
-            throw new MatchmakingExceptions.MissingPlayerIdentifierProblem(matchmakingId);
+    private void requireOwner(PlayerIdentifier requester) {
+        if (!playerId.equals(requester)) {
+            throw new MatchmakingProblems.PlayerNotInMatchmakingProblem(matchmakingId, requester);
         }
     }
 
-    private static void requireTopicId(String topicId, String matchmakingId) {
-        if (StringUtils.isBlank(topicId)) {
-            throw new MatchmakingExceptions.MissingTopicIdentifierProblem(matchmakingId);
+    private void requireSearching() {
+        if (status != MatchmakingStatus.SEARCHING) {
+            throw new MatchmakingProblems.MatchmakingNotSearchingProblem(matchmakingId, status);
         }
     }
 

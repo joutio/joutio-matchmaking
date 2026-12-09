@@ -1,7 +1,7 @@
 package com.joutio.matchmaking.application.handler.query;
 
-import com.joutio.matchmaking.domain.model.Room;
 import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.domain.query.RoomQuery;
 import org.axonframework.queryhandling.QueryHandler;
 import org.jspecify.annotations.Nullable;
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** Lectures des salles : les salles telles que la projection les tient, sans transformation. */
+/** Lectures des salles, telles que la projection les tient. */
 @Component
 public class RoomQueryHandler {
 
@@ -27,6 +27,6 @@ public class RoomQueryHandler {
 
     @QueryHandler
     public List<Room> handle(RoomQuery.GetRoomsByPlayerQuery query) {
-        return rooms.findActiveByPlayerId(query.playerId());
+        return rooms.findActiveByPlayer(query.playerId());
     }
 }

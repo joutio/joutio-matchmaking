@@ -1,25 +1,30 @@
 package com.joutio.matchmaking.domain.port.out;
 
-import com.joutio.matchmaking.domain.model.Matchmaking;
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.query.Matchmaking;
+import org.jmolecules.architecture.hexagonal.SecondaryPort;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Port sortant — read model « ticket » d'appariement (vue produit).
- */
+/** Les recherches servies, tenues par {@code MatchmakingProjection}. */
+@SecondaryPort
 public interface MatchmakingRepositoryPort {
 
     void save(Matchmaking matchmaking);
 
-    Optional<Matchmaking> findById(String matchmakingId);
+    Optional<Matchmaking> findById(MatchmakingIdentifier matchmakingId);
 
-    /** Recherches encore {@code SEARCHING} dont l'échéance précède {@code before} (deadline perdue). */
-    List<String> findSearchingIdsWithDeadlineBefore(Instant before);
+    /** Les recherches en cours d'un joueur. */
+    List<Matchmaking> findSearchingByPlayer(PlayerIdentifier playerId);
 
-    /** Tickets terminaux sans mise à jour depuis {@code before} (purge perdue). */
-    List<String> findTerminalIdsBefore(Instant before);
+    /** Les recherches encore {@code SEARCHING} dont l'échéance précède {@code before} (deadline perdue). */
+    List<MatchmakingIdentifier> findSearchingExpiredBefore(Instant before);
 
-    void deleteById(String matchmakingId);
+    /** Les recherches terminées sans changement depuis {@code before} (purge perdue). */
+    List<MatchmakingIdentifier> findTerminalUpdatedBefore(Instant before);
+
+    void deleteById(MatchmakingIdentifier matchmakingId);
 }

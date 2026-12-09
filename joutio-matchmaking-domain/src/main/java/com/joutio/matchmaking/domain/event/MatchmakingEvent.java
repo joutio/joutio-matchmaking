@@ -1,63 +1,71 @@
 package com.joutio.matchmaking.domain.event;
 
+import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.ExcludedPlayers;
+import com.joutio.matchmaking.domain.model.MatchmakingCancelReason;
+import com.joutio.matchmaking.domain.model.MatchmakingFailureReason;
+import com.joutio.matchmaking.domain.model.Rating;
 import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.microservice.core.domain.model.i18n.Language;
-import org.jspecify.annotations.Nullable;
 
+import org.jmolecules.event.types.DomainEvent;
 import java.time.Instant;
 import java.util.Set;
 
-public sealed interface MatchmakingEvent {
+/** Faits d'une recherche d'appariement. */
+public sealed interface MatchmakingEvent extends DomainEvent {
 
-    String matchmakingId();
+    MatchmakingIdentifier matchmakingId();
 
-    /** Le ticket porte sa photo de couverture linguistique : la saga compare localement. */
+    /** La recherche porte ses critères et la couverture du sujet : la saga compare localement. */
     record MatchmakingStartedEvent(
-            String matchmakingId,
-            String playerId,
-            String topicId,
-            int rating,
+            MatchmakingIdentifier matchmakingId,
+            PlayerIdentifier playerId,
+            TopicIdentifier topicId,
+            Rating rating,
             Set<Language> languages,
-            @Nullable TopicLanguageCoverage topicCoverage,
-            @Nullable Set<String> excludedPlayerIds,
+            TopicLanguageCoverage topicCoverage,
+            ExcludedPlayers excludedPlayers,
             Instant startedAt,
             Instant deadlineAt
     ) implements MatchmakingEvent {
     }
 
-    /** Fenêtre de recherche écoulée sans adversaire : le ticket s'arrête (aucun repli bot). */
-    record MatchmakingExpiredEvent(
-            String matchmakingId,
-            Instant expiredAt
-    ) implements MatchmakingEvent {
-    }
-
     record MatchmakingMatchedEvent(
-            String matchmakingId,
-            String opponentId,
-            @Nullable String roomId,
-            boolean vsBot,
+            MatchmakingIdentifier matchmakingId,
+            PlayerIdentifier opponentId,
+            RoomIdentifier roomId,
             Instant matchedAt
     ) implements MatchmakingEvent {
     }
 
     record MatchmakingCancelledEvent(
-            String matchmakingId,
-            String reason,
+            MatchmakingIdentifier matchmakingId,
+            MatchmakingCancelReason reason,
             Instant cancelledAt
     ) implements MatchmakingEvent {
     }
 
     record MatchmakingFailedEvent(
-            String matchmakingId,
-            String reason,
+            MatchmakingIdentifier matchmakingId,
+            MatchmakingFailureReason reason,
             Instant failedAt
     ) implements MatchmakingEvent {
     }
 
-    /** Purge après rétention : l'agrégat est supprimé et la projection supprime sa ligne. */
+    /** Fenêtre de recherche écoulée sans adversaire, sans repli bot. */
+    record MatchmakingExpiredEvent(
+            MatchmakingIdentifier matchmakingId,
+            Instant expiredAt
+    ) implements MatchmakingEvent {
+    }
+
+    /** Purge après rétention : l'agrégat est supprimé, la projection supprime sa ligne. */
     record MatchmakingPurgedEvent(
-            String matchmakingId,
+            MatchmakingIdentifier matchmakingId,
             Instant purgedAt
     ) implements MatchmakingEvent {
     }

@@ -1,42 +1,43 @@
 package com.joutio.matchmaking.domain.model;
 
+import org.jspecify.annotations.Nullable;
+
 /**
- * Difficulté cible des questions, déduite de la maîtrise du sujet des joueurs humains (les maîtrises absentes, celle
- * du bot, sont ignorées).
+ * Difficulté visée par le tirage, déduite de la maîtrise moyenne du sujet des joueurs humains : un joueur expérimenté
+ * qui découvre un sujet reste sur des questions accessibles.
  */
-public interface QuestionLevelRules {
+public final class QuestionLevelRules {
 
-    int MEDIUM_MIN_TOPIC_XP = 300;
-    int HARD_MIN_TOPIC_XP = 1_000;
-    int EXPERT_MIN_TOPIC_XP = 2_500;
+    public static final int MEDIUM_MIN_TOPIC_XP = 300;
+    public static final int HARD_MIN_TOPIC_XP = 1_000;
+    public static final int EXPERT_MIN_TOPIC_XP = 2_500;
 
-    /**
-     * Difficulté déduite de la **maîtrise du sujet** (XP cumulée dans le thème), et non plus du
-     * niveau de compte : un joueur très expérimenté qui découvre un sujet reste sur des questions
-     * accessibles.
-     */
-    static DrawnQuestionDifficulty targetForTopicXp(Integer... topicXps) {
-        double sum = 0;
+    private QuestionLevelRules() {
+    }
+
+    /** Sans maîtrise connue, {@code MEDIUM}. */
+    public static QuestionDifficulty targetFor(@Nullable TopicXp... topicXps) {
+        int sum = 0;
         int count = 0;
-        for (Integer topicXp : topicXps) {
+        for (TopicXp topicXp : topicXps) {
             if (topicXp != null) {
-                sum += topicXp;
+                sum += topicXp.value();
                 count++;
             }
         }
         if (count == 0) {
-            return DrawnQuestionDifficulty.MEDIUM;
+            return QuestionDifficulty.MEDIUM;
         }
-        int average = (int) Math.round(sum / count);
+        long average = Math.round((double) sum / count);
         if (average >= EXPERT_MIN_TOPIC_XP) {
-            return DrawnQuestionDifficulty.EXPERT;
+            return QuestionDifficulty.EXPERT;
         }
         if (average >= HARD_MIN_TOPIC_XP) {
-            return DrawnQuestionDifficulty.HARD;
+            return QuestionDifficulty.HARD;
         }
         if (average >= MEDIUM_MIN_TOPIC_XP) {
-            return DrawnQuestionDifficulty.MEDIUM;
+            return QuestionDifficulty.MEDIUM;
         }
-        return DrawnQuestionDifficulty.EASY;
+        return QuestionDifficulty.EASY;
     }
 }

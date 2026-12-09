@@ -1,50 +1,56 @@
 package com.joutio.matchmaking.application.handler.event;
 
-import com.joutio.axon.autoconfigure.erasure.AxonEventStoreErasureService;
 import com.joutio.identity.domain.event.UserEvent.UserAccountDeletedEvent;
+import com.joutio.matchmaking.domain.command.MatchmakingCommand;
+import com.joutio.matchmaking.domain.command.RoomCommand;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.model.MatchmakingCancelReason;
+import com.joutio.matchmaking.domain.model.RoomCancelReason;
+import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
+import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.domain.query.Matchmaking;
+import com.joutio.matchmaking.domain.query.Room;
+import org.axonframework.commandhandling.gateway.CommandGateway;
 import org.axonframework.config.ProcessingGroup;
 import org.axonframework.eventhandling.EventHandler;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Retire un compte supprimé du pool d'appariement et annule ses salles encore ouvertes (défis compris).
- * Les agrégats éphémères sont purgés par leur rétention habituelle ; les notifications associées
- * sont supprimées par le service notification.
+ * Suppression d'un compte : ses salles non terminées sont annulées au nom de leur initiateur et ses recherches en cours
+ * sont annulées, motif {@code ACCOUNT_DELETED}. Salles et recherches sont éphémères : leur purge habituelle les efface.
  */
 @Component
 @ProcessingGroup("account-deletion-matchmaking")
 public class AccountDeletionHandler {
 
-    private final JdbcTemplate jdbcTemplate;
-    private final AxonEventStoreErasureService eventStoreErasureService;
+    private final RoomRepositoryPort rooms;
+    private final MatchmakingRepositoryPort matchmakings;
+    private final CommandGateway commandGateway;
 
-    public AccountDeletionHandler(JdbcTemplate jdbcTemplate,
-                                  AxonEventStoreErasureService eventStoreErasureService) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.eventStoreErasureService = eventStoreErasureService;
+    public AccountDeletionHandler(RoomRepositoryPort rooms,
+                                  MatchmakingRepositoryPort matchmakings,
+                                  CommandGateway commandGateway) {
+        this.rooms = rooms;
+        this.matchmakings = matchmakings;
+        this.commandGateway = commandGateway;
     }
 
     @EventHandler
-    @Transactional
     public void on(UserAccountDeletedEvent event) {
-        String userId = event.userId();
-        java.util.List<String> roomIds = jdbcTemplate.queryForList("""
-                SELECT room_id FROM room_entry
-                WHERE initiator_id = ? OR opponent_id = ? OR participant_id = ?
-                """, String.class, userId, userId, userId);
-        jdbcTemplate.update("""
-                DELETE FROM matchmaking_claim
-                WHERE matchmaking_id IN (SELECT matchmaking_id FROM matchmaking_entry WHERE player_id = ?)
-                """, userId);
-        jdbcTemplate.update("DELETE FROM matchmaking_entry WHERE player_id = ?", userId);
-        jdbcTemplate.update("""
-                UPDATE room_entry
-                SET status = 'CANCELLED', updated_at = now()
-                WHERE status NOT IN ('CANCELLED', 'COMPLETED', 'DECLINED', 'EXPIRED', 'FAILED')
-                  AND (initiator_id = ? OR opponent_id = ? OR participant_id = ?)
-                """, userId, userId, userId);
-        eventStoreErasureService.eraseAggregates(roomIds);
+        PlayerIdentifier playerId = new PlayerIdentifier(event.userId().value());
+        for (Room room : rooms.findActiveByPlayer(playerId)) {
+            commandGateway.send(new RoomCommand.CancelRoomCommand(
+                    room.roomId(),
+                    room.initiatorId(),
+                    RoomCancelReason.ACCOUNT_DELETED,
+                    event.deletedAt()));
+        }
+        for (Matchmaking matchmaking : matchmakings.findSearchingByPlayer(playerId)) {
+            commandGateway.send(new MatchmakingCommand.CancelMatchmakingCommand(
+                    matchmaking.matchmakingId(),
+                    playerId,
+                    MatchmakingCancelReason.ACCOUNT_DELETED,
+                    event.deletedAt()));
+        }
     }
 }

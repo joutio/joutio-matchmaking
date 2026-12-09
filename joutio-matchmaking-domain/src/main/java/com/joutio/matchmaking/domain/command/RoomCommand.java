@@ -1,189 +1,186 @@
 package com.joutio.matchmaking.domain.command;
 
-import com.joutio.matchmaking.domain.model.DrawnQuestion;
+import com.joutio.matchmaking.domain.identifier.GameIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.BotDifficulty;
+import com.joutio.matchmaking.domain.model.DrawnQuestions;
+import com.joutio.matchmaking.domain.model.PlayedQuestions;
+import com.joutio.matchmaking.domain.model.PlayerSnapshot;
 import com.joutio.matchmaking.domain.model.RoomCancelReason;
+import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomLeaveReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
-import com.joutio.matchmaking.domain.model.RoomPlayer;
-
 import org.axonframework.modelling.command.TargetAggregateIdentifier;
+import org.jmolecules.architecture.cqrs.Command;
+import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-import java.util.Set;
+import java.time.Instant;
 
 /**
  * Commandes de la salle : défi ou revanche (invité nommé qui accepte), salon partagé par lien, appariement, ou
- * entraînement contre le bot. L'identifiant de l'agrégat sert de référence de partage ({@code /j/{roomId}}).
+ * entraînement contre le bot. Chacune porte son instant.
  */
-public interface RoomCommand {
+public sealed interface RoomCommand {
 
-    String roomId();
+    RoomIdentifier roomId();
 
     /**
-     * Ouvre une salle ; le créateur en est l'initiateur. L'origine décide du second joueur
-     * ({@link RoomOrigin}) : défi et revanche nomment un invité qui doit accepter, l'appariement nomme les deux
-     * joueurs, un salon partagé n'a pas d'invité nommé. {@code vsBot} marque une salle dont le second joueur est le
-     * bot ; {@code botDifficulty} est le nom de l'enum game (nullable, défaut NORMAL), en {@code String} pour que
-     * le domaine matchmaking ne dépende pas du domaine game. {@code sourceGameId} : partie terminée d'origine d'une
-     * revanche.
+     * Ouvre une salle ; le créateur en est l'initiateur. L'origine décide du second joueur ({@link RoomOrigin}) : défi,
+     * revanche et appariement nomment l'invité, un entraînement nomme le bot et son niveau, un salon partagé n'en nomme
+     * pas. {@code sourceGameId} : partie terminée d'origine d'une revanche.
      */
+    @Command
     record CreateRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String topicId,
-            String initiatorId,
-            String opponentId,
-            boolean vsBot,
-            String botDifficulty,
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId,
+            @Nullable PlayerIdentifier inviteeId,
             RoomOrigin origin,
-            String sourceGameId
+            @Nullable BotDifficulty botDifficulty,
+            @Nullable GameIdentifier sourceGameId,
+            Instant createdAt
     ) implements RoomCommand {
     }
 
-    /**
-     * L'invité accepte le défi : la salle s'ouvre aux deux joueurs.
-     */
+    /** L'invité accepte le défi : la salle attend les deux joueurs. */
+    @Command
     record AcceptRoomInvitationCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            Instant acceptedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * L'invité refuse le défi : la salle se termine.
-     */
+    /** L'invité refuse le défi : la salle se termine. */
+    @Command
     record DeclineRoomInvitationCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            Instant declinedAt
     ) implements RoomCommand {
     }
 
     /**
-     * Le joueur <b>apparaît</b> dans la salle : présence temps réel et, pour le second humain,
-     * enregistrement implicite comme participant. Émise par le BFF quand il observe l'abonnement
-     * du joueur au canal de présence du salon ; aucune saga ne le fait à sa place (seule
-     * exception : le bot d'une salle {@code vsBot}). {@code player} est le snapshot préparé par la
-     * façade (profil + progression) : la salle ne fait aucune I/O pour résoudre les joueurs.
-     * {@code presenceId} identifie la session temps réel qui porte la présence (nullable : ancien
-     * client par {@code POST /join}).
+     * Le joueur entre dans la salle, constaté par le BFF ; le second humain d'un salon partagé y devient invité.
+     * {@code player} : son profil, préparé par le BFF.
      */
-    record JoinRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId,
-            RoomPlayer player,
-            String presenceId
+    @Command
+    record EnterRoomCommand(
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            PlayerSnapshot player,
+            Instant enteredAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Le joueur n'est plus présent : sortie <b>non destructive</b> (il reste participant et peut
-     * revenir jusqu'à l'expiration). Constatée par le serveur ({@code reason}) ; ne s'applique
-     * qu'à la présence ouverte par la même session ({@code presenceId}), si bien qu'une sortie
-     * tardive d'une ancienne session est sans effet. Sans effet aussi une fois la préparation
-     * engagée. {@code presenceId} nul : sortie inconditionnelle d'un ancien client
-     * ({@code POST /leave}), refusée pendant la préparation comme avant.
-     */
+    /** Le joueur n'est plus présent, constaté par le serveur ; il reste dans la salle et peut revenir. */
+    @Command
     record LeaveRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId,
-            String presenceId,
-            RoomLeaveReason reason
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            RoomLeaveReason reason,
+            Instant leftAt
     ) implements RoomCommand {
     }
 
     /**
-     * Relance, selon l'étape de la salle ({@code RoomReminderRules}) : en invitation, le lanceur renvoie son défi ;
-     * en attente des joueurs, un joueur présent appelle l'autre, absent. Une préparation engagée l'ignore.
+     * Relance, selon l'étape : en invitation, le lanceur renvoie son défi ; en attente des joueurs, un joueur présent
+     * appelle l'autre, absent.
      */
+    @Command
     record RemindRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            Instant remindedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Annule la salle au nom de son initiateur (possible tant qu'elle n'est pas terminale) : bouton, ou blocage
-     * entre les deux joueurs.
-     */
+    /** Annule la salle au nom de son initiateur, tant qu'elle n'est pas terminée. */
+    @Command
     record CancelRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String playerId,
-            RoomCancelReason reason
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayerIdentifier playerId,
+            RoomCancelReason reason,
+            Instant cancelledAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : les profils des joueurs sont résolus.
-     */
+    /** Préparation (saga) : les profils des joueurs, portés par leurs entrées, sont réunis. */
+    @Command
     record MarkRoomPlayersLoadedCommand(
-            @TargetAggregateIdentifier String roomId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            Instant loadedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : les questions déjà jouées par les joueurs sont résolues.
-     */
+    /** Préparation (saga) : les questions déjà jouées par les joueurs sont connues. */
+    @Command
     record MarkRoomPlayedQuestionsLoadedCommand(
-            @TargetAggregateIdentifier String roomId,
-            Set<String> playedQuestionIds
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            PlayedQuestions playedQuestions,
+            Instant loadedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : les questions sont tirées, la création de la partie peut démarrer.
-     */
+    /** Préparation (saga) : les questions sont tirées. */
+    @Command
     record MarkRoomQuestionsLoadedCommand(
-            @TargetAggregateIdentifier String roomId,
-            List<DrawnQuestion> questions
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            DrawnQuestions questions,
+            Instant loadedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : le service game a accusé la création de la partie ({@code
-     * GameCreatedEvent}). La salle peut être clôturée par {@link CompleteRoomCommand}.
-     */
+    /** Préparation (saga) : le sujet est toujours publié, la partie peut être créée. */
+    @Command
+    record MarkRoomTopicAvailableCommand(
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            Instant checkedAt
+    ) implements RoomCommand {
+    }
+
+    /** Préparation (saga) : game a accusé la création de la partie. */
+    @Command
     record MarkRoomGameCreatedCommand(
-            @TargetAggregateIdentifier String roomId,
-            String gameId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            GameIdentifier gameId,
+            Instant gameCreatedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : la partie a été créée ; la salle reste lisible jusqu'à sa purge.
-     */
+    /** Préparation (saga) : la partie est créée, la salle se termine et reste lisible jusqu'à sa purge. */
+    @Command
     record CompleteRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String gameId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            GameIdentifier gameId,
+            Instant completedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga) : la partie n'a pas pu être préparée (questions insuffisantes,
-     * création impossible). Le joueur présent est informé par {@code RoomFailedEvent}.
-     */
+    /** Préparation (saga, balayeur) : la partie n'a pas pu être préparée. */
+    @Command
     record FailRoomCommand(
-            @TargetAggregateIdentifier String roomId,
-            String reason
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            RoomFailureReason reason,
+            Instant failedAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga, balayeur) : l'échéance de l'étape en cours est passée.
-     */
+    /** Saga, balayeur : l'échéance de l'étape en cours est passée. */
+    @Command
     record ExpireRoomCommand(
-            @TargetAggregateIdentifier String roomId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            Instant expiredAt
     ) implements RoomCommand {
     }
 
-    /**
-     * Commande interne (saga, après rétention) : purge un état terminal.
-     */
+    /** Saga, balayeur : purge d'une salle terminée, après sa rétention. */
+    @Command
     record PurgeRoomCommand(
-            @TargetAggregateIdentifier String roomId
-    ) implements RoomCommand {
-    }
-
-    record ConfirmRoomTopicAvailabilityCommand(
-            @TargetAggregateIdentifier String roomId
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            Instant purgedAt
     ) implements RoomCommand {
     }
 }

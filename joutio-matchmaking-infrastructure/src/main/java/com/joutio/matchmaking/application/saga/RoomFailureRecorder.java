@@ -1,8 +1,10 @@
 package com.joutio.matchmaking.application.saga;
 
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -12,12 +14,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Observabilité des échecs de préparation d'une salle : une ligne WARN par échec, avec le motif,
- * le contexte de l'étape et la <b>cause déballée</b> (sans elle, une requête inter-service en
- * erreur ne laissait que « Failing room … reason=… »), et le compteur
- * {@code joutio_room_failures_total{reason}} pour Prometheus/Grafana.
- *
- * <p>N'émet aucune commande : la saga reste seule à envoyer {@code FailRoomCommand}.
+ * Observabilité des échecs de préparation d'une salle : une ligne WARN par échec, avec le motif, le contexte de l'étape
+ * et la cause déballée, et le compteur {@code joutio_room_failures_total{reason}}. N'émet aucune commande.
  */
 @Component
 public class RoomFailureRecorder {
@@ -32,17 +30,13 @@ public class RoomFailureRecorder {
         this.meterRegistry = meterRegistry;
     }
 
-    /**
-     * Consigne un échec. {@code context} décrit l'étape (sujet, langues, nombre tiré…) au format
-     * {@code clé=valeur} ; {@code cause} peut être {@code null} (échec métier sans exception).
-     */
-    public void record(String roomId, String reason, String context, Throwable cause) {
+    /** {@code context} décrit l'étape au format {@code clé=valeur} ; {@code cause} est absente d'un échec métier. */
+    public void record(RoomIdentifier roomId, RoomFailureReason reason, String context, @Nullable Throwable cause) {
         Throwable root = unwrap(cause);
         if (root == null) {
             logger.warn("Échec de salle: roomId={}, reason={}, {}", roomId, reason, context);
         } else {
-            logger.warn(
-                    "Échec de salle: roomId={}, reason={}, {}, cause={}: {}",
+            logger.warn("Échec de salle: roomId={}, reason={}, {}, cause={}: {}",
                     roomId,
                     reason,
                     context,
@@ -52,7 +46,7 @@ public class RoomFailureRecorder {
         }
         Counter.builder(METRIC)
                 .description("Salles échouées pendant la préparation, par motif")
-                .tag("reason", reason)
+                .tag("reason", reason.name())
                 .register(meterRegistry)
                 .increment();
     }
@@ -62,8 +56,7 @@ public class RoomFailureRecorder {
         return unwrap(failure) instanceof TimeoutException;
     }
 
-    /** Retire les enveloppes {@link CompletionException}/{@link ExecutionException}. */
-    static Throwable unwrap(Throwable failure) {
+    private static @Nullable Throwable unwrap(@Nullable Throwable failure) {
         Throwable current = failure;
         while ((current instanceof CompletionException || current instanceof ExecutionException)
                 && current.getCause() != null) {

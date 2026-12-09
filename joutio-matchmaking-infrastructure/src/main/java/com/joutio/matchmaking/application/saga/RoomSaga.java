@@ -1,69 +1,66 @@
 package com.joutio.matchmaking.application.saga;
 
 import com.joutio.game.domain.event.GameEvent;
-import com.joutio.game.domain.model.GameRules;
 import com.joutio.matchmaking.application.service.GamePreparationService;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.event.RoomEvent;
-import com.joutio.matchmaking.domain.model.DrawnQuestion;
-import com.joutio.matchmaking.domain.model.DrawnQuestionDifficulty;
+import com.joutio.matchmaking.domain.identifier.GameIdentifier;
+import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.BotDifficulty;
+import com.joutio.matchmaking.domain.model.DrawnQuestions;
+import com.joutio.matchmaking.domain.model.PlayedQuestions;
+import com.joutio.matchmaking.domain.model.PlayerSnapshot;
+import com.joutio.matchmaking.domain.model.QuestionDifficulty;
 import com.joutio.matchmaking.domain.model.QuestionLevelRules;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
 import com.joutio.matchmaking.domain.model.RoomStatus;
-import com.joutio.matchmaking.domain.model.RoomDeadline;
-import com.joutio.matchmaking.domain.model.RoomPlayer;
+import com.joutio.matchmaking.domain.model.TopicXp;
 import com.joutio.matchmaking.domain.port.out.PlayedQuestionsPort;
 import com.joutio.matchmaking.domain.port.out.QuestionDrawPort;
+import com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort;
 import com.joutio.microservice.core.domain.model.i18n.Language;
-
 import lombok.Getter;
 import lombok.Setter;
-
 import org.axonframework.commandhandling.gateway.CommandGateway;
 import org.axonframework.config.ProcessingGroup;
 import org.axonframework.deadline.DeadlineManager;
 import org.axonframework.deadline.annotation.DeadlineHandler;
+import org.axonframework.eventhandling.Timestamp;
 import org.axonframework.messaging.interceptors.ExceptionHandler;
 import org.axonframework.modelling.saga.EndSaga;
 import org.axonframework.modelling.saga.SagaEventHandler;
 import org.axonframework.modelling.saga.SagaLifecycle;
 import org.axonframework.modelling.saga.StartSaga;
 import org.axonframework.spring.stereotype.Saga;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Orchestration de la salle temps réel — seul créateur de la partie (deux humains ou humain/bot).
+ * Seul créateur de partie : la salle réunit ses deux joueurs, puis prépare la partie étape par étape.
  *
- * <ul>
- *   <li>{@code RoomCreatedEvent} → expiration à l'échéance de la première étape (réponse à
- *       l'invitation, ou attente des joueurs) ; {@code RoomAcceptedEvent} → échéance de l'attente des
- *       joueurs. La présence du bot ({@code vsBot}) est appliquée par l'agrégat à la création.
- *   <li>{@code RoomEnteredEvent} → mémorise le participant <b>et son snapshot de profil</b>
- *       (préparé par la façade et porté par l'événement : aucune I/O de la saga pour les profils).
- *   <li>{@code RoomAllPlayersPresentEvent} → les profils sont déjà connus, la saga avance le statut
- *       ({@code MarkRoomPlayersLoadedCommand}) ; {@code RoomPlayersLoadedEvent} → étape
- *       <b>historique des questions jouées</b> ({@link PlayedQuestionsPort}, non bloquant) ; {@code
- *       RoomPlayedQuestionsLoadedEvent} → étape <b>questions</b> ({@link QuestionDrawPort}, non
- *       bloquant). Chaque résultat revient par commande → événement (jamais de {@code join()} sur
- *       le thread du processor, jamais de mutation de la saga depuis un callback).
- *   <li>{@code RoomQuestionsLoadedEvent} → envoi de {@code CreateGameCommand} (assemblé par {@link
- *       GamePreparationService}) en <b>fire-and-forget</b>, association sur {@code gameId} et
- *       deadline d'accusé ; {@code GameCreatedEvent} → {@code MarkRoomGameCreatedCommand} puis
- *       {@code RoomGameCreatedEvent} → {@code CompleteRoomCommand}. Accusé absent, échec ou timeout
- *       d'une étape → {@code RoomFailedEvent} annoncé aux joueurs présents.
- *   <li>{@code RoomLeftEvent} (sortie non destructive avant engagement) → retour possible. La
- *       sortie est refusée par l'agrégat une fois la préparation engagée.
- *   <li>États terminaux → purge après rétention ; {@code RoomPurgedEvent} termine la saga.
- * </ul>
+ * <ol>
+ *   <li>{@code RoomAllPlayersPresentEvent} : les profils sont déjà portés par les entrées ;</li>
+ *   <li>{@code RoomPlayersLoadedEvent} : questions déjà jouées ({@link PlayedQuestionsPort}, game) ;</li>
+ *   <li>{@code RoomPlayedQuestionsLoadedEvent} : tirage ({@link QuestionDrawPort}, theme) ;</li>
+ *   <li>{@code RoomQuestionsLoadedEvent} : le sujet est-il toujours publié ({@link TopicAvailabilityPort}) ;</li>
+ *   <li>{@code RoomTopicAvailableEvent} : {@code CreateGameCommand}, accusé attendu par {@code GameCreatedEvent}.</li>
+ * </ol>
+ *
+ * <p>Chaque requête est non bloquante : son callback envoie la commande {@code Mark*} qui porte le résultat, ou
+ * {@code FailRoomCommand}, et ne lit ni ne modifie jamais la saga. L'expiration suit l'échéance de l'étape en cours ;
+ * une salle terminée est purgée après sa rétention.
  */
 @Saga
 @ProcessingGroup("room-saga")
@@ -78,14 +75,16 @@ public class RoomSaga {
     private transient DeadlineManager deadlineManager;
 
     @Autowired
-    private transient QuestionDrawPort questionDrawPort;
-
-    @Autowired
-    private transient com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort
-            topicAvailability;
+    private transient Clock clock;
 
     @Autowired
     private transient PlayedQuestionsPort playedQuestionsPort;
+
+    @Autowired
+    private transient QuestionDrawPort questionDrawPort;
+
+    @Autowired
+    private transient TopicAvailabilityPort topicAvailabilityPort;
 
     @Autowired
     private transient GamePreparationService gamePreparationService;
@@ -98,31 +97,37 @@ public class RoomSaga {
 
     @Getter
     @Setter
-    private String roomId;
+    private RoomIdentifier roomId;
 
     @Getter
     @Setter
-    private String topicId;
-
-    @Getter
-    @Setter
-    private String initiatorId;
-
-    @Getter
-    @Setter
-    private String participantId;
-
-    @Getter
-    @Setter
-    private boolean vsBot;
-
-    @Getter
-    @Setter
-    private String botDifficulty;
+    private TopicIdentifier topicId;
 
     @Getter
     @Setter
     private RoomOrigin origin;
+
+    @Getter
+    @Setter
+    private @Nullable BotDifficulty botDifficulty;
+
+    @Getter
+    @Setter
+    private PlayerIdentifier initiatorId;
+
+    /** L'invité nommé à la création, ou le premier venu d'un salon partagé. */
+    @Getter
+    @Setter
+    private @Nullable PlayerIdentifier inviteeId;
+
+    @Getter
+    @Setter
+    private @Nullable PlayerSnapshot initiator;
+
+    /** Le profil de l'invité humain ; le bot n'en a pas. */
+    @Getter
+    @Setter
+    private @Nullable PlayerSnapshot invitee;
 
     /** Défi en attente de réponse : une annulation ou une expiration le compte comme invitation sans suite. */
     @Getter
@@ -131,438 +136,329 @@ public class RoomSaga {
 
     @Getter
     @Setter
-    private String expiryDeadlineId;
+    private Instant expiresAt;
 
     @Getter
     @Setter
-    private String purgeDeadlineId;
+    private @Nullable String expiryDeadlineId;
 
     @Getter
     @Setter
-    private String gameId;
+    private @Nullable DrawnQuestions questions;
 
     @Getter
     @Setter
-    private String gameCreationDeadlineId;
+    private @Nullable GameIdentifier gameId;
 
     @Getter
     @Setter
-    private RoomPlayer initiatorProfile;
+    private @Nullable String gameCreationDeadlineId;
 
     @Getter
     @Setter
-    private RoomPlayer participantProfile;
-
-    @Getter
-    @Setter
-    private Set<String> playedQuestionIds;
-
-    @Getter
-    @Setter
-    private List<DrawnQuestion> drawnQuestions;
+    private @Nullable String purgeDeadlineId;
 
     @StartSaga
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomCreatedEvent event) {
         this.roomId = event.roomId();
         this.topicId = event.topicId();
-        this.initiatorId = event.initiatorId();
-        this.vsBot = event.vsBot();
-        this.botDifficulty = event.botDifficulty();
         this.origin = event.origin();
+        this.botDifficulty = event.botDifficulty();
+        this.initiatorId = event.initiatorId();
+        this.inviteeId = event.inviteeId();
         this.invitationPending = event.status() == RoomStatus.INVITED;
         if (invitationPending) {
             invitationRecorder.record(origin, RoomInvitationRecorder.Outcome.SENT);
         }
-        this.expiryDeadlineId = deadlineManager.schedule(event.expiresAt(), RoomDeadline.ROOM_EXPIRY);
-        logger.info(
-                "Salle créée: roomId={}, status={}, expiresAt={}, vsBot={}",
+        scheduleExpiry(event.expiresAt());
+        logger.info("Salle créée: roomId={}, origin={}, status={}, expiresAt={}",
                 roomId,
+                origin,
                 event.status(),
-                event.expiresAt(),
-                vsBot
-        );
+                expiresAt);
     }
 
-    /** Invitation acceptée : l'échéance passe à celle de l'attente des joueurs. */
+    /** Invitation acceptée : l'échéance devient celle de l'attente des joueurs. */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomAcceptedEvent event) {
         endInvitation(RoomInvitationRecorder.Outcome.ACCEPTED);
-        cancelExpiryDeadline();
-        this.expiryDeadlineId = deadlineManager.schedule(event.expiresAt(), RoomDeadline.ROOM_EXPIRY);
+        cancelExpiry();
+        scheduleExpiry(event.expiresAt());
     }
 
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomDeclinedEvent event) {
         endInvitation(RoomInvitationRecorder.Outcome.DECLINED);
-        cancelExpiryDeadline();
-        schedulePurge();
+        end();
     }
 
-    /**
-     * Apparition d'un joueur : mémorise son snapshot de profil (le bot n'en a pas). Le profil est
-     * préparé par la façade et porté par l'événement — la saga ne fait aucune I/O pour les profils.
-     */
+    /** Une entrée porte le profil que le BFF a préparé ; le bot n'en a pas. */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomEnteredEvent event) {
-        if (event.player() != null) {
-            if (event.playerId().equals(initiatorId)) {
-                this.initiatorProfile = event.player();
-            } else {
-                this.participantProfile = event.player();
-            }
+        PlayerSnapshot player = event.player();
+        if (player == null) {
+            return;
         }
-        logger.info("Apparition en salle: roomId={}, playerId={}", roomId, event.playerId());
+        if (event.playerId().equals(initiatorId)) {
+            this.initiator = player;
+        } else {
+            this.inviteeId = event.playerId();
+            this.invitee = player;
+        }
     }
 
-    /**
-     * Les deux joueurs sont présents : les profils sont déjà portés par les apparitions.
-     */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomAllPlayersPresentEvent event) {
-        logger.info("Les deux joueurs sont présents, profils résolus: roomId={}", roomId);
-        markPlayersLoaded();
+        cancelExpiry();
+        commandGateway.send(new RoomCommand.MarkRoomPlayersLoadedCommand(roomId, event.presentAt()));
     }
 
-    /**
-     * Profils résolus : étape 2, résolution de l'historique des questions jouées (joutio-game).
-     */
+    /** Étape des questions déjà jouées par les joueurs humains. */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomPlayersLoadedEvent event) {
-        logger.info("Profils chargés, résolution de l'historique des questions: roomId={}", roomId);
-        resolvePlayedQuestions();
+        Set<PlayerIdentifier> playerIds = humanPlayerIds();
+        Step step = step("step=played-questions, topicId=" + topicId + ", players=" + playerIds);
+        playedQuestionsPort.played(topicId, playerIds)
+                .orTimeout(Deadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                .whenComplete((playedQuestions, failure) -> {
+                    if (failure == null) {
+                        step.send(new RoomCommand.MarkRoomPlayedQuestionsLoadedCommand(
+                                step.roomId(),
+                                playedQuestions,
+                                step.now()));
+                        return;
+                    }
+                    RoomFailureReason reason = RoomFailureReason.PLAYED_QUESTIONS_FAILED;
+                    if (RoomFailureRecorder.isTimeout(failure)) {
+                        reason = RoomFailureReason.PLAYED_QUESTIONS_TIMEOUT;
+                    }
+                    step.fail(reason, failure);
+                });
     }
 
-    /**
-     * Historique résolu : étape 3, tirage filtré des questions (vérification du sujet n°2).
-     */
+    /** Étape du tirage : jamais jouées et difficulté cible d'abord, selon la maîtrise moyenne des joueurs. */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomPlayedQuestionsLoadedEvent event) {
-        this.playedQuestionIds = event.playedQuestionIds();
-        logger.info("Historique résolu, tirage des questions: roomId={}", roomId);
-        drawQuestions();
+        PlayedQuestions playedQuestions = event.playedQuestions();
+        QuestionDifficulty target = QuestionLevelRules.targetFor(topicXpOf(initiator), topicXpOf(invitee));
+        Set<Language> languages = languages();
+        Step step = step("step=question-draw, topicId=" + topicId
+                + ", languages=" + languages
+                + ", target=" + target
+                + ", played=" + playedQuestions.values().size());
+        questionDrawPort.draw(topicId, languages, target, playedQuestions)
+                .orTimeout(Deadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                .whenComplete((drawn, failure) -> {
+                    if (failure == null) {
+                        step.send(new RoomCommand.MarkRoomQuestionsLoadedCommand(step.roomId(), drawn, step.now()));
+                        return;
+                    }
+                    RoomFailureReason reason = RoomFailureReason.QUESTION_DRAW_FAILED;
+                    if (RoomFailureRecorder.isTimeout(failure)) {
+                        reason = RoomFailureReason.QUESTION_DRAW_TIMEOUT;
+                    }
+                    step.fail(reason, failure);
+                });
     }
 
-    /**
-     * Fin de préparation (questions tirées) : la création de la partie est demandée (send).
-     */
+    /** Questions tirées : une par manche dans les langues des joueurs, puis le sujet doit être toujours publié. */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomQuestionsLoadedEvent event) {
-        this.drawnQuestions = event.questions();
-        int drawnCount = drawnQuestions == null ? 0 : drawnQuestions.size();
-        if (drawnCount < GameRules.TOTAL_ROUNDS) {
-            fail(
-                    RoomFailureReason.TOPIC_NOT_AVAILABLE_IN_LANGUAGE,
-                    drawContext() + ", drawn=" + drawnCount + ", required=" + GameRules.TOTAL_ROUNDS,
+        this.questions = event.questions();
+        if (!questions.enough()) {
+            fail(RoomFailureReason.TOPIC_NOT_AVAILABLE_IN_LANGUAGE,
+                    "step=question-draw, topicId=" + topicId
+                            + ", languages=" + languages()
+                            + ", drawn=" + questions.count(),
                     null);
             return;
         }
-        logger.info("Préparation terminée, création de la partie: roomId={}", roomId);
-        String currentRoomId = roomId;
-        String context = "step=topic-availability, topicId=" + topicId;
-        CommandGateway currentGateway = commandGateway;
-        RoomFailureRecorder recorder = failureRecorder;
-        topicAvailability
-                .playable(topicId)
-                .orTimeout(
-                        RoomDeadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(),
-                        TimeUnit.MILLISECONDS)
-                .whenComplete(
-                        (playable, error) -> {
-                            if (error == null && Boolean.TRUE.equals(playable)) {
-                                currentGateway.send(
-                                        new RoomCommand.ConfirmRoomTopicAvailabilityCommand(
-                                                currentRoomId));
-                                return;
-                            }
-                            String reason =
-                                    error == null
-                                            ? RoomFailureReason.TOPIC_UNAVAILABLE
-                                            : RoomFailureReason.TOPIC_CHECK_FAILED;
-                            fail(currentGateway, recorder, currentRoomId, reason, context, error);
-                        });
+        Step step = step("step=topic-availability, topicId=" + topicId);
+        topicAvailabilityPort.published(topicId)
+                .orTimeout(Deadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                .whenComplete((published, failure) -> {
+                    if (failure != null) {
+                        step.fail(RoomFailureReason.TOPIC_CHECK_FAILED, failure);
+                    } else if (published) {
+                        step.send(new RoomCommand.MarkRoomTopicAvailableCommand(step.roomId(), step.now()));
+                    } else {
+                        step.fail(RoomFailureReason.TOPIC_UNAVAILABLE, null);
+                    }
+                });
     }
 
+    /** Le sujet est jouable : création de la partie, accusé attendu par {@code GameCreatedEvent}. */
     @SagaEventHandler(associationProperty = "roomId")
-    public void on(RoomEvent.RoomTopicAvailabilityConfirmedEvent event) {
-        requestGameCreation();
+    public void on(RoomEvent.RoomTopicAvailableEvent event) {
+        this.gameId = new GameIdentifier(UUID.randomUUID().toString());
+        SagaLifecycle.associateWith("gameId", gameId.value());
+        this.gameCreationDeadlineId = deadlineManager.schedule(
+                event.checkedAt().plus(Deadline.ROOM_GAME_CREATION_TIMEOUT),
+                Deadline.ROOM_GAME_CREATION);
+        GamePreparationService.RoomPlayers players = new GamePreparationService.RoomPlayers(
+                initiatorId,
+                initiator,
+                inviteeId,
+                invitee,
+                botDifficulty);
+        logger.info("Création de partie demandée: roomId={}, gameId={}", roomId, gameId);
+        commandGateway.send(gamePreparationService.createGameCommand(gameId, topicId, players, questions));
     }
 
-    /**
-     * Étape profils : snapshot déjà porté par les apparitions, simple avancement de statut.
-     */
-    private void markPlayersLoaded() {
-        if (!profilesLoaded()) {
-            return;
-        }
-        commandGateway.send(new RoomCommand.MarkRoomPlayersLoadedCommand(roomId));
-    }
-
-    private boolean profilesLoaded() {
-        return initiatorProfile != null && (vsBot || participantProfile != null);
-    }
-
-    /**
-     * Étape historique : requête <b>non bloquante</b>. Le résultat revient par commande → événement
-     * (la saga n'est jamais mutée depuis le callback) ; un échec ou un timeout fait échouer la
-     * salle au lieu de bloquer le processor.
-     */
-    private void resolvePlayedQuestions() {
-        if (playedQuestionIds != null || !profilesLoaded()) {
-            return;
-        }
-        String currentRoomId = this.roomId;
-        Set<String> players = humanPlayerIds();
-        String context = "step=played-questions, topicId=" + topicId + ", players=" + players;
-        CommandGateway currentGateway = this.commandGateway;
-        RoomFailureRecorder recorder = this.failureRecorder;
-        playedQuestionsPort
-                .findPlayedQuestionIds(topicId, players)
-                .orTimeout(
-                        RoomDeadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(),
-                        TimeUnit.MILLISECONDS)
-                .whenComplete(
-                        (playedIds, failure) -> {
-                            if (failure == null) {
-                                currentGateway.send(
-                                        new RoomCommand.MarkRoomPlayedQuestionsLoadedCommand(
-                                                currentRoomId, playedIds));
-                                return;
-                            }
-                            String reason =
-                                    RoomFailureRecorder.isTimeout(failure)
-                                            ? RoomFailureReason.PLAYED_QUESTIONS_TIMEOUT
-                                            : RoomFailureReason.PLAYED_QUESTIONS_FAILED;
-                            fail(currentGateway, recorder, currentRoomId, reason, context, failure);
-                        });
-    }
-
-    /**
-     * Joueurs humains de la salle (le bot n'a pas d'historique).
-     */
-    private Set<String> humanPlayerIds() {
-        Set<String> playerIds = new HashSet<>();
-        playerIds.add(initiatorId);
-        if (!vsBot && participantId != null) {
-            playerIds.add(participantId);
-        }
-        return playerIds;
-    }
-
-    /**
-     * Étape questions : tirage filtré (jamais-jouées, difficulté déduite) — requête non bloquante,
-     * même contrat que l'étape historique.
-     */
-    private void drawQuestions() {
-        if (drawnQuestions != null || !profilesLoaded()) {
-            return;
-        }
-        DrawnQuestionDifficulty target =
-                QuestionLevelRules.targetForTopicXp(
-                        initiatorProfile.topicXp(),
-                        participantProfile == null ? null : participantProfile.topicXp());
-        Set<String> excluded = playedQuestionIds == null ? Set.of() : playedQuestionIds;
-        Set<Language> languages = languagesOf(initiatorProfile, participantProfile);
-        String currentRoomId = this.roomId;
-        String context = drawContext() + ", target=" + target + ", excluded=" + excluded.size();
-        CommandGateway currentGateway = this.commandGateway;
-        RoomFailureRecorder recorder = this.failureRecorder;
-        logger.info(
-                "Tirage des questions demandé: roomId={}, topicId={}, languages={}, target={},"
-                        + " excluded={}",
-                currentRoomId,
-                topicId,
-                languages,
-                target,
-                excluded.size());
-        questionDrawPort
-                .draw(topicId, languages, target, excluded)
-                .orTimeout(
-                        RoomDeadline.ROOM_PREPARATION_STEP_TIMEOUT.toMillis(),
-                        TimeUnit.MILLISECONDS)
-                .whenComplete(
-                        (questions, failure) -> {
-                            if (failure == null) {
-                                currentGateway.send(
-                                        new RoomCommand.MarkRoomQuestionsLoadedCommand(
-                                                currentRoomId, questions));
-                                return;
-                            }
-                            String reason =
-                                    RoomFailureRecorder.isTimeout(failure)
-                                            ? RoomFailureReason.QUESTION_DRAW_TIMEOUT
-                                            : RoomFailureReason.QUESTION_DRAW_FAILED;
-                            fail(currentGateway, recorder, currentRoomId, reason, context, failure);
-                        });
-    }
-
-    /**
-     * Contexte du tirage pour les logs d'échec : sujet, langues requises, salle bot ou non.
-     */
-    private String drawContext() {
-        return "step=question-draw, topicId="
-                + topicId
-                + ", languages="
-                + languagesOf(initiatorProfile, participantProfile)
-                + ", vsBot="
-                + vsBot;
-    }
-
-    /**
-     * Échec depuis le thread de la saga : consigné (log + métrique) puis annoncé à la salle.
-     */
-    private void fail(String reason, String context, Throwable cause) {
-        fail(commandGateway, failureRecorder, roomId, reason, context, cause);
-    }
-
-    /**
-     * Échec depuis un callback asynchrone : n'utilise que des références capturées (la saga n'est
-     * jamais lue ni mutée hors de son thread de traitement).
-     */
-    private static void fail(
-            CommandGateway gateway,
-            RoomFailureRecorder recorder,
-            String roomId,
-            String reason,
-            String context,
-            Throwable cause) {
-        recorder.record(roomId, reason, context, cause);
-        gateway.send(new RoomCommand.FailRoomCommand(roomId, reason));
-    }
-
-    /**
-     * Sortie d'un joueur avant engagement (non destructive) : la salle reste ouverte jusqu'à son
-     * expiration, le joueur peut revenir. La préparation n'est pas engagée (sortie possible
-     * uniquement en {@code WAITING_PLAYERS}).
-     */
-    @SagaEventHandler(associationProperty = "roomId")
-    public void on(RoomEvent.RoomLeftEvent event) {
-        logger.info(
-                "Joueur sorti de la salle (retour possible jusqu'à l'expiration): roomId={},"
-                        + " playerId={}",
-                roomId,
-                event.playerId());
-    }
-
-    /**
-     * Demande de création : {@code CreateGameCommand} fire-and-forget (assemblée par {@link
-     * GamePreparationService}), association sur {@code gameId} pour recevoir l'accusé du service
-     * game, et deadline de sécurité. Idempotent (relecture at-least-once).
-     */
-    private void requestGameCreation() {
-        if (gameId != null
-                || !profilesLoaded()
-                || drawnQuestions == null
-                || drawnQuestions.size() < GameRules.TOTAL_ROUNDS) {
-            return;
-        }
-        this.gameId = UUID.randomUUID().toString();
-        SagaLifecycle.associateWith("gameId", gameId);
-        this.gameCreationDeadlineId =
-                deadlineManager.schedule(
-                        RoomDeadline.ROOM_GAME_CREATION_DURATION, RoomDeadline.ROOM_GAME_CREATION);
-        logger.info(
-                "Création de partie demandée: roomId={}, gameId={}, vsBot={}",
-                roomId,
-                gameId,
-                vsBot);
-        var prepared =
-                gamePreparationService.createGameCommand(
-                        gameId,
-                        topicId,
-                        initiatorProfile,
-                        participantProfile,
-                        vsBot,
-                        botDifficulty,
-                        drawnQuestions);
-        commandGateway.send(prepared);
-    }
-
-    /**
-     * Accusé du service game : la partie existe, la salle peut être clôturée.
-     */
     @SagaEventHandler(associationProperty = "gameId")
-    public void on(GameEvent.GameCreatedEvent event) {
-        cancelGameCreationDeadline();
-        logger.info("Partie créée: roomId={}, gameId={}", roomId, event.gameId());
-        commandGateway.send(new RoomCommand.MarkRoomGameCreatedCommand(roomId, event.gameId()));
+    public void on(GameEvent.GameCreatedEvent event, @Timestamp Instant createdAt) {
+        cancelGameCreation();
+        commandGateway.send(new RoomCommand.MarkRoomGameCreatedCommand(roomId, gameId, createdAt));
     }
 
-    /**
-     * La salle a accusé la création : clôture.
-     */
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomGameCreatedEvent event) {
-        logger.info(
-                "Accusé de création en salle, clôture: roomId={}, gameId={}",
-                roomId,
-                event.gameId());
-        commandGateway.send(new RoomCommand.CompleteRoomCommand(roomId, event.gameId()));
+        commandGateway.send(new RoomCommand.CompleteRoomCommand(roomId, event.gameId(), event.gameCreatedAt()));
     }
 
-    /**
-     * Accusé de création absent (échec/routage perdu) : la salle échoue au lieu de rester bloquée.
-     */
-    @DeadlineHandler(deadlineName = RoomDeadline.ROOM_GAME_CREATION)
+    @DeadlineHandler(deadlineName = Deadline.ROOM_GAME_CREATION)
     public void onGameCreationTimeout() {
-        fail(
-                RoomFailureReason.GAME_CREATION_TIMEOUT,
-                "step=game-creation, topicId=" + topicId + ", gameId=" + gameId,
-                null);
+        fail(RoomFailureReason.GAME_CREATION_TIMEOUT, "step=game-creation, gameId=" + gameId, null);
     }
 
-    /**
-     * Échec synchrone d'un handler de la saga (mapping, envoi de commande) : la salle échoue au
-     * lieu de bloquer le processor. Les échecs asynchrones des requêtes non bloquantes sont
-     * convertis par le callback de chaque étape (motif propre à l'étape, cf. {@link RoomFailureReason}).
-     */
+    /** L'échéance de l'étape : l'agrégat ignore une expiration antérieure à l'échéance en cours. */
+    @DeadlineHandler(deadlineName = Deadline.ROOM_EXPIRY)
+    public void onExpiry() {
+        commandGateway.send(new RoomCommand.ExpireRoomCommand(roomId, expiresAt));
+    }
+
+    /** Échec synchrone d'un handler : la salle échoue au lieu de bloquer le processor. */
     @ExceptionHandler
     public void on(Exception exception) {
         fail(RoomFailureReason.ROOM_PREPARATION_FAILED, "step=saga, topicId=" + topicId, exception);
     }
 
-    @DeadlineHandler(deadlineName = RoomDeadline.ROOM_EXPIRY)
-    public void onExpiry() {
-        logger.info("Expiration de la salle: roomId={}", roomId);
-        commandGateway.send(new RoomCommand.ExpireRoomCommand(roomId));
-    }
-
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomCancelledEvent event) {
         endInvitation(RoomInvitationRecorder.Outcome.CANCELLED);
-        cancelGameCreationDeadline();
-        schedulePurge();
+        end();
     }
 
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomExpiredEvent event) {
         endInvitation(RoomInvitationRecorder.Outcome.EXPIRED);
-        cancelGameCreationDeadline();
-        schedulePurge();
+        end();
     }
 
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomFailedEvent event) {
-        cancelGameCreationDeadline();
-        schedulePurge();
+        end();
     }
 
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomCompletedEvent event) {
-        cancelGameCreationDeadline();
-        schedulePurge();
+        end();
     }
 
-    @DeadlineHandler(deadlineName = RoomDeadline.ROOM_PURGE)
+    @DeadlineHandler(deadlineName = Deadline.ROOM_PURGE)
     public void onPurge() {
-        commandGateway.send(new RoomCommand.PurgeRoomCommand(roomId));
+        commandGateway.send(new RoomCommand.PurgeRoomCommand(roomId, clock.instant()));
     }
 
     @EndSaga
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomPurgedEvent event) {
-        cancelAllDeadlines();
-        logger.info("Saga salle terminée (purgée): roomId={}", roomId);
+        cancelExpiry();
+        cancelGameCreation();
+        if (purgeDeadlineId != null) {
+            deadlineManager.cancelSchedule(Deadline.ROOM_PURGE, purgeDeadlineId);
+        }
+    }
+
+    // ── Étapes ──
+
+    /**
+     * Ce qu'un callback asynchrone peut utiliser : des références capturées sur le thread de la saga, jamais la saga
+     * elle-même.
+     */
+    private record Step(RoomIdentifier roomId,
+                        String context,
+                        CommandGateway commandGateway,
+                        RoomFailureRecorder failureRecorder,
+                        Clock clock) {
+
+        Instant now() {
+            return clock.instant();
+        }
+
+        void send(RoomCommand command) {
+            commandGateway.send(command);
+        }
+
+        void fail(RoomFailureReason reason, @Nullable Throwable cause) {
+            failureRecorder.record(roomId, reason, context, cause);
+            commandGateway.send(new RoomCommand.FailRoomCommand(roomId, reason, now()));
+        }
+    }
+
+    private Step step(String context) {
+        return new Step(roomId, context, commandGateway, failureRecorder, clock);
+    }
+
+    private void fail(RoomFailureReason reason, String context, @Nullable Throwable cause) {
+        step(context).fail(reason, cause);
+    }
+
+    /** Le bot d'un entraînement n'a pas d'historique. */
+    private Set<PlayerIdentifier> humanPlayerIds() {
+        Set<PlayerIdentifier> playerIds = new HashSet<>();
+        playerIds.add(initiatorId);
+        if (invitee != null) {
+            playerIds.add(inviteeId);
+        }
+        return playerIds;
+    }
+
+    private Set<Language> languages() {
+        Set<Language> languages = new HashSet<>();
+        languages.add(initiator.language());
+        if (invitee != null) {
+            languages.add(invitee.language());
+        }
+        return languages;
+    }
+
+    private static @Nullable TopicXp topicXpOf(@Nullable PlayerSnapshot player) {
+        if (player == null) {
+            return null;
+        }
+        return player.topicXp();
+    }
+
+    // ── Deadlines ──
+
+    private void scheduleExpiry(Instant at) {
+        this.expiresAt = at;
+        this.expiryDeadlineId = deadlineManager.schedule(at, Deadline.ROOM_EXPIRY);
+    }
+
+    private void cancelExpiry() {
+        if (expiryDeadlineId != null) {
+            deadlineManager.cancelSchedule(Deadline.ROOM_EXPIRY, expiryDeadlineId);
+            expiryDeadlineId = null;
+        }
+    }
+
+    private void cancelGameCreation() {
+        if (gameCreationDeadlineId != null) {
+            deadlineManager.cancelSchedule(Deadline.ROOM_GAME_CREATION, gameCreationDeadlineId);
+            gameCreationDeadlineId = null;
+        }
+    }
+
+    /** La salle est terminée : plus d'échéance ni d'accusé attendu, purge après la rétention. */
+    private void end() {
+        cancelExpiry();
+        cancelGameCreation();
+        if (purgeDeadlineId == null) {
+            purgeDeadlineId = deadlineManager.schedule(Deadline.ROOM_RETENTION, Deadline.ROOM_PURGE);
+        }
     }
 
     private void endInvitation(RoomInvitationRecorder.Outcome outcome) {
@@ -570,46 +466,5 @@ public class RoomSaga {
             invitationPending = false;
             invitationRecorder.record(origin, outcome);
         }
-    }
-
-    private void schedulePurge() {
-        if (purgeDeadlineId == null) {
-            purgeDeadlineId =
-                    deadlineManager.schedule(
-                            RoomDeadline.ROOM_RETENTION_DURATION, RoomDeadline.ROOM_PURGE);
-        }
-    }
-
-    private void cancelAllDeadlines() {
-        cancelExpiryDeadline();
-        cancelGameCreationDeadline();
-        if (purgeDeadlineId != null) {
-            deadlineManager.cancelSchedule(RoomDeadline.ROOM_PURGE, purgeDeadlineId);
-            purgeDeadlineId = null;
-        }
-    }
-
-    private void cancelExpiryDeadline() {
-        if (expiryDeadlineId != null) {
-            deadlineManager.cancelSchedule(RoomDeadline.ROOM_EXPIRY, expiryDeadlineId);
-            expiryDeadlineId = null;
-        }
-    }
-
-    private void cancelGameCreationDeadline() {
-        if (gameCreationDeadlineId != null) {
-            deadlineManager.cancelSchedule(RoomDeadline.ROOM_GAME_CREATION, gameCreationDeadlineId);
-            gameCreationDeadlineId = null;
-        }
-    }
-
-    private static Set<Language> languagesOf(RoomPlayer... players) {
-        Set<Language> languages = new HashSet<>();
-        for (RoomPlayer player : players) {
-            if (player != null && player.language() != null) {
-                languages.add(player.language());
-            }
-        }
-        return languages;
     }
 }

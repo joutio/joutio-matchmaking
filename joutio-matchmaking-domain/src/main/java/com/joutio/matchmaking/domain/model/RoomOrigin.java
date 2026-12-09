@@ -1,12 +1,12 @@
 package com.joutio.matchmaking.domain.model;
 
 /**
- * Origine d'une salle, fixée à sa création. Elle décide de qui peut devenir le second joueur :
+ * Origine d'une salle, fixée à sa création. Elle décide du second joueur :
  * <ul>
- *   <li>défi et revanche : un joueur nommé, qui doit d'abord accepter ({@link #requiresAcceptance()}) ;</li>
- *   <li>salon partagé : le premier qui ouvre le lien et entre (aucun invité nommé) ;</li>
- *   <li>appariement : les deux joueurs nommés ont déjà consenti en cherchant ;</li>
- *   <li>bot : le joueur système, présent dès la création.</li>
+ *   <li>défi et revanche : un invité nommé, qui accepte d'abord ({@link #requiresAcceptance()}) ;</li>
+ *   <li>salon partagé : le premier qui entre par le lien ;</li>
+ *   <li>appariement : un invité nommé, qui a consenti en cherchant ;</li>
+ *   <li>entraînement : le bot, invité nommé et présent dès la création ({@link #inviteePresentAtCreation()}).</li>
  * </ul>
  */
 public enum RoomOrigin {
@@ -14,20 +14,25 @@ public enum RoomOrigin {
     SHARED,
     /** Défi nominatif. */
     CHALLENGE,
-    /** Défi lancé depuis le résultat d'une partie (revanche). */
+    /** Défi lancé depuis le résultat d'une partie. */
     REMATCH,
     /** Appariement public. */
     MATCHMAKING,
     /** Entraînement contre le bot. */
     BOT;
 
-    /** Le second joueur est nommé et doit accepter avant d'entrer : la salle commence en {@code INVITED}. */
+    /** L'invité doit accepter avant d'entrer : la salle commence en {@code INVITED}. */
     public boolean requiresAcceptance() {
         return this == CHALLENGE || this == REMATCH;
     }
 
-    /** Le second joueur est nommé dès la création. */
-    public boolean isNominative() {
-        return this == CHALLENGE || this == REMATCH || this == MATCHMAKING;
+    /** L'invité est nommé à la création. */
+    public boolean namesInvitee() {
+        return this != SHARED;
+    }
+
+    /** L'invité est le bot, présent dès la création ; il ne compte pas parmi les joueurs humains de la salle. */
+    public boolean inviteePresentAtCreation() {
+        return this == BOT;
     }
 }

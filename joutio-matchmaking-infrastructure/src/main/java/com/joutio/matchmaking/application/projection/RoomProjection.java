@@ -1,9 +1,9 @@
 package com.joutio.matchmaking.application.projection;
 
 import com.joutio.matchmaking.domain.event.RoomEvent;
-import com.joutio.matchmaking.domain.exception.RoomExceptions;
-import com.joutio.matchmaking.domain.model.Room;
+import com.joutio.matchmaking.domain.exception.RoomProblems;
 import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.domain.query.RoomQuery.GetRoomQuery;
 import com.joutio.microservice.core.domain.model.event.EventEnvelope;
 import org.axonframework.config.ProcessingGroup;
@@ -17,9 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 
 /**
- * Read model des salles : chaque {@link RoomEvent} s'applique à la salle ({@link Room#apply}), qui est enregistrée
- * (supprimée à sa purge), puis l'événement est émis aux abonnés de {@link GetRoomQuery} au commit, versionné par sa
- * séquence. Les états terminaux sont conservés le temps de la rétention.
+ * Les salles servies : chaque {@link RoomEvent} s'applique à la salle ({@link Room#apply}), qui est enregistrée
+ * (supprimée à sa purge), puis l'événement est poussé aux abonnés de {@link GetRoomQuery} au commit, versionné par sa
+ * séquence.
  */
 @Component
 @ProcessingGroup("room-projection")
@@ -35,17 +35,29 @@ public class RoomProjection {
 
     @EventHandler
     @Transactional
+    public void on(RoomEvent.RoomCreatedEvent event, @SequenceNumber long sequence, @Timestamp Instant at) {
+        rooms.save(Room.created(event, sequence));
+        emit(event, sequence, at);
+    }
+
+    @EventHandler
+    @Transactional
+    public void on(RoomEvent.RoomPurgedEvent event, @SequenceNumber long sequence, @Timestamp Instant at) {
+        rooms.deleteById(event.roomId());
+        emit(event, sequence, at);
+    }
+
+    @EventHandler
+    @Transactional
     public void on(RoomEvent event, @SequenceNumber long sequence, @Timestamp Instant at) {
-        if (event instanceof RoomEvent.RoomPurgedEvent) {
-            rooms.deleteById(event.roomId());
-        } else {
-            rooms.save(event instanceof RoomEvent.RoomCreatedEvent created
-                    ? Room.created(created, sequence)
-                    : rooms.findById(event.roomId())
-                            .orElseThrow(() -> new RoomExceptions.RoomNotFoundProblem(event.roomId()))
-                            .apply(event, sequence));
-        }
-        emitter.emit(GetRoomQuery.class, query -> query.roomId().equals(event.roomId()),
-                EventEnvelope.of(event.roomId(), sequence, at, event));
+        Room room = rooms.findById(event.roomId())
+                .orElseThrow(() -> new RoomProblems.RoomNotFoundProblem(event.roomId()));
+        rooms.save(room.apply(event, sequence));
+        emit(event, sequence, at);
+    }
+
+    private void emit(RoomEvent event, long sequence, Instant at) {
+        EventEnvelope envelope = EventEnvelope.of(event.roomId().value(), sequence, at, event);
+        emitter.emit(GetRoomQuery.class, query -> query.roomId().equals(event.roomId()), envelope);
     }
 }
