@@ -1,3 +1,13 @@
+## [0.2.0](https://github.com/joutio/joutio-matchmaking/compare/v0.1.1...v0.2.0) (2026-12-09)
+
+### ⚠ BREAKING CHANGES
+
+* **matchmaking:** publish the typed room and search contracts
+
+### Features
+
+* **matchmaking:** publish the typed room and search contracts ([71846e0](https://github.com/joutio/joutio-matchmaking/commit/71846e00a2f1102c89cfef73b27a13107bc33c13))
+
 ## [0.1.1](https://github.com/joutio/joutio-matchmaking/compare/v0.1.0...v0.1.1) (2026-12-08)
 
 ### Bug Fixes
