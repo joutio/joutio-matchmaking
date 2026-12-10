@@ -1,3 +1,13 @@
+## [0.3.0](https://github.com/joutio/joutio-matchmaking/compare/v0.2.0...v0.3.0) (2026-12-10)
+
+### ⚠ BREAKING CHANGES
+
+* **matchmaking:** live query updates carry the query record; the read-only event types are removed.
+
+### Features
+
+* **matchmaking:** emit the room and matchmaking values to their live queries ([2bb8720](https://github.com/joutio/joutio-matchmaking/commit/2bb8720f04eb04d70980a8751804cc60357897a9))
+
 ## [0.2.0](https://github.com/joutio/joutio-matchmaking/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 ### ⚠ BREAKING CHANGES
