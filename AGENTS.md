@@ -108,15 +108,15 @@ Les deux agrégats sont **éphémères** : un état terminal est gardé 2 min (`
 Standard de l'[avenant du 2026-12-03](../../docs/backend/decisions/0002-vues-servies-bff-passerelle.md#avenant-du-2026-12-03--le-record-du-domaine-et-ses-événements) :
 les lectures renvoient les records du domaine `Room` et `Matchmaking`, tels que `RoomProjection` et
 `MatchmakingProjection` les tiennent. Chaque événement s'y applique (`Room.apply`, `Matchmaking.apply`, `version` =
-séquence), puis la projection l'émet en `EventEnvelope` aux abonnés de la ressource, au commit. La purge supprime la
-ligne et s'émet aussi. Aucun `*Response`, aucune lecture de l'event store, aucun groupe local. Toute écriture d'une
+séquence), puis la projection pousse le record entier aux abonnés de la ressource, au commit. La purge supprime la
+ligne sans rien pousser : l'état terminal reste affiché. Aucun `*Response`, aucune lecture de l'event store, aucun groupe local. Toute écriture d'une
 salle ou d'un ticket passe par sa projection, sinon ses abonnés restent sur l'ancienne valeur.
 
 | Requête | Usage |
 |---|---|
-| `GetRoomQuery(roomId)` | **requête vivante** (`room` au catalogue du BFF) : la salle, `null` tant que la projection ne l'a pas écrite ou après sa purge, puis ses `RoomEvent` |
-| `GetRoomsByPlayerQuery(playerId)` | `List<Room>` des salles non terminales du joueur, invitations comprises ; lue une fois (`GET /api/rooms`, gardes de création du BFF) |
-| `GetMatchmakingQuery(matchmakingId)` | **requête vivante** (`matchmaking`) : le ticket, `null` tant qu'il n'est pas écrit, puis ses `MatchmakingEvent` |
+| `GetRoomQuery(roomId)` | **requête vivante** (`room` au catalogue du BFF) : la salle, `null` tant que la projection ne l'a pas écrite ou après sa purge, puis la salle à chaque changement |
+| `GetRoomsByPlayerQuery(playerId)` | `List<Room>` des salles non terminales du joueur, invitations comprises ; lue une fois (`GET /api/queries/my-rooms`, gardes de création du BFF) |
+| `GetMatchmakingQuery(matchmakingId)` | **requête vivante** (`matchmaking`) : le ticket, `null` tant qu'il n'est pas écrit, puis le ticket à chaque changement |
 
 La salle porte ses participants (`RoomParticipant` : rôle, présence, prochain appel de l'absent) et le motif d'un
 échec (`failureReason`) : le client n'a rien à replier en dehors du record.

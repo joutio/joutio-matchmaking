@@ -10,20 +10,18 @@ import com.joutio.matchmaking.domain.model.RoomStatus;
 import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.domain.query.RoomQuery;
-import com.joutio.microservice.core.domain.model.event.EventEnvelope;
 import org.axonframework.queryhandling.QueryUpdateEmitter;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class RoomProjectionTest {
@@ -40,13 +38,11 @@ class RoomProjectionTest {
     private final RoomProjection projection = new RoomProjection(rooms, emitter);
 
     @Test
-    void aCreatedRoom_isSaved_andItsEventPushed() {
-        projection.on(CREATED, 0, NOW);
+    void aCreatedRoom_isSaved_andPushedWhole() {
+        projection.on(CREATED, 0);
 
         verify(rooms).save(Room.created(CREATED, 0));
-        ArgumentCaptor<EventEnvelope> envelope = ArgumentCaptor.forClass(EventEnvelope.class);
-        verify(emitter).emit(eq(RoomQuery.GetRoomQuery.class), any(), envelope.capture());
-        assertThat(envelope.getValue().payload()).isEqualTo(CREATED);
+        verify(emitter).emit(eq(RoomQuery.GetRoomQuery.class), any(), eq(Room.created(CREATED, 0)));
     }
 
     @Test
@@ -55,15 +51,16 @@ class RoomProjectionTest {
         Room room = Room.created(CREATED, 0);
         when(rooms.findById(ROOM)).thenReturn(Optional.of(room));
 
-        projection.on(entered, 1, NOW);
+        projection.on(entered, 1);
 
         verify(rooms).save(room.apply(entered, 1));
     }
 
     @Test
     void aPurge_deletesTheRoom() {
-        projection.on(new RoomEvent.RoomPurgedEvent(ROOM, NOW), 5, NOW);
+        projection.on(new RoomEvent.RoomPurgedEvent(ROOM, NOW));
 
         verify(rooms).deleteById(ROOM);
+        verifyNoInteractions(emitter);
     }
 }

@@ -16,8 +16,8 @@ import java.time.Instant;
 import java.util.Set;
 
 /**
- * Une recherche d'appariement, servie telle quelle à son joueur ({@code GetMatchmakingQuery}) puis tenue à jour par ses
- * {@link MatchmakingEvent} ({@link #apply}). Sert aussi de pool ({@code SEARCHING}).
+ * Une recherche d'appariement, servie telle quelle à son joueur ({@code GetMatchmakingQuery}) et poussée entière à chaque changement :
+ * la projection y applique les {@link MatchmakingEvent} ({@link #apply}). Sert aussi de pool ({@code SEARCHING}).
  *
  * @param opponentId adversaire trouvé, {@code null} avant
  * @param roomId     salle créée pour le duel, {@code null} avant

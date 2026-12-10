@@ -22,8 +22,8 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 /**
- * Une salle, servie telle quelle à ses joueurs ({@code GetRoomQuery}) puis tenue à jour par ses {@link RoomEvent} : la
- * projection et le client appliquent les mêmes faits ({@link #apply}).
+ * Une salle, servie telle quelle à ses joueurs ({@code GetRoomQuery}) et poussée entière à chaque changement : la
+ * projection y applique les {@link RoomEvent} ({@link #apply}).
  *
  * @param participants  l'initiateur d'abord, puis l'invité (nommé à la création ou entré par le lien)
  * @param botDifficulty niveau du bot d'un entraînement

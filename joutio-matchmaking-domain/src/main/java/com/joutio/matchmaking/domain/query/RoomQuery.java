@@ -6,7 +6,7 @@ import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
 /** Requêtes des salles. */
 public sealed interface RoomQuery {
 
-    /** Une salle ({@link Room}), {@code null} avant sa projection ou après sa purge, puis ses {@code RoomEvent}. */
+    /** Une salle ({@link Room}), {@code null} avant sa projection ou après sa purge, puis sa valeur à chaque changement. */
     record GetRoomQuery(RoomIdentifier roomId) implements RoomQuery {
     }
 
