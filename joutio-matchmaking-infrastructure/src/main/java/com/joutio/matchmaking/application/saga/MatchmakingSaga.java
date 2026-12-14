@@ -149,7 +149,8 @@ public class MatchmakingSaga {
     @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_RETRY)
     public void onRetry() {
         retryDeadlineId = null;
-        if (otherMatchmakingId != null || roomCreationDeadlineId != null) {
+        if (otherMatchmakingId != null || roomCreationDeadlineId != null || pool.isClaimed(matchmakingId)) {
+            // Réservée par une autre recherche : son RoomCreatedEvent (ou son échec) mettra fin à cette recherche.
             return;
         }
         if (!searchForOpponent()) {
@@ -167,6 +168,10 @@ public class MatchmakingSaga {
 
     /** @return vrai si un adversaire compatible a été réservé et la salle demandée */
     private boolean searchForOpponent() {
+        if (pool.isClaimed(matchmakingId)) {
+            // Une autre recherche nous a réservés comme candidat : attendre son RoomCreatedEvent.
+            return false;
+        }
         for (MatchmakingCandidate candidate : pool.candidates(topicId, rating, playerId, CANDIDATE_LIMIT)) {
             if (compatible(candidate) && pool.claimPair(matchmakingId, candidate.matchmakingId())) {
                 createRoom(candidate);

@@ -16,7 +16,6 @@ import com.joutio.matchmaking.infrastructure.out.persistence.mapper.MatchmakingJ
 import com.joutio.matchmaking.infrastructure.out.persistence.repository.MatchmakingClaimJpaRepository;
 import com.joutio.matchmaking.infrastructure.out.persistence.repository.MatchmakingJpaRepository;
 import org.jmolecules.architecture.hexagonal.SecondaryAdapter;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -24,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -95,23 +95,24 @@ public class MatchmakingRepositoryAdapter implements MatchmakingRepositoryPort, 
      */
     @Override
     public boolean claimPair(MatchmakingIdentifier matchmakingId, MatchmakingIdentifier candidateMatchmakingId) {
-        Instant claimedAt = clock.instant();
-        try {
-            claimTransaction.executeWithoutResult(status -> {
-                claims.saveAndFlush(claim(matchmakingId, claimedAt));
-                claims.saveAndFlush(claim(candidateMatchmakingId, claimedAt));
-            });
+        Timestamp claimedAt = Timestamp.from(clock.instant());
+        Boolean claimed = claimTransaction.execute(status -> {
+            if (claims.insertIfAbsent(matchmakingId.value(), claimedAt) == 0) {
+                return false;
+            }
+            if (claims.insertIfAbsent(candidateMatchmakingId.value(), claimedAt) == 0) {
+                status.setRollbackOnly();
+                return false;
+            }
             return true;
-        } catch (DataIntegrityViolationException alreadyClaimed) {
-            return false;
-        }
+        });
+        return Boolean.TRUE.equals(claimed);
     }
 
-    private static MatchmakingClaimJpaEntity claim(MatchmakingIdentifier matchmakingId, Instant claimedAt) {
-        MatchmakingClaimJpaEntity claim = new MatchmakingClaimJpaEntity();
-        claim.setMatchmakingId(matchmakingId.value());
-        claim.setClaimedAt(claimedAt);
-        return claim;
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isClaimed(MatchmakingIdentifier matchmakingId) {
+        return claims.existsById(matchmakingId.value());
     }
 
     @Override

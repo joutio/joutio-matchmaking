@@ -28,4 +28,7 @@ public interface MatchmakingPoolPort {
      * appariée ne peut plus être prise par un tiers, même avant sa projection.
      */
     boolean claimPair(MatchmakingIdentifier matchmakingId, MatchmakingIdentifier candidateMatchmakingId);
+
+    /** Vrai si la recherche est déjà réservée, comme initiatrice ou comme candidate d'un appariement en cours. */
+    boolean isClaimed(MatchmakingIdentifier matchmakingId);
 }

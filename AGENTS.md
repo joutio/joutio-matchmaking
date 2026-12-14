@@ -159,4 +159,7 @@ mvn -pl joutio-matchmaking-infrastructure test
   Aucun `@Scheduled` : un balayeur est une tâche récurrente db-scheduler.
 - Le pool est lu dans `matchmaking-projection`, un autre processor que la saga : la saga relit le pool toutes les 500 ms
   (deadline `matchmaking-retry`) tant que sa recherche court, pour ne pas manquer la recherche plus ancienne dont la
-  projection serait en retard. Métriques : `joutio_matchmaking_wait_seconds`, `joutio_matchmaking_outcomes_total`.
+  projection serait en retard. Dès qu'une autre recherche a réservé ce ticket comme candidat (`isClaimed`), elle arrête
+  ses reprises et attend son `RoomCreatedEvent` ; les réservations passent par un `insert … on conflict do nothing`
+  (aucune exception ni log ERROR en cas de course). Métriques : `joutio_matchmaking_wait_seconds`,
+  `joutio_matchmaking_outcomes_total`.

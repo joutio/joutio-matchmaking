@@ -136,6 +136,18 @@ class MatchmakingSagaTest {
     }
 
     @Test
+    void aSearchClaimedAsCandidateStopsRetryingInsteadOfFailingOnTheClaim() {
+        when(pool.isClaimed(TICKET)).thenReturn(true);
+
+        fixture.givenCurrentTime(NOW)
+                .andThenAPublished(started(ExcludedPlayers.none()))
+                .whenTimeAdvancesTo(NOW.plus(Deadline.MATCHMAKING_RETRY_INTERVAL))
+                .expectNoDispatchedCommands();
+        verify(pool, never()).candidates(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt());
+        verify(pool, never()).claimPair(any(), any());
+    }
+
+    @Test
     void theRoomCreated_matchesBothSearches() {
         RoomIdentifier roomId = new RoomIdentifier(TICKET.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
