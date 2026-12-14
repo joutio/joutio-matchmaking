@@ -120,6 +120,22 @@ class MatchmakingSagaTest {
     }
 
     @Test
+    void aSearchRetriesUntilTheOlderSearchAppearsInThePool() {
+        when(pool.candidates(TOPIC, RATING, ALICE, 10))
+                .thenReturn(List.of())
+                .thenReturn(List.of(BOB_FR));
+        when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
+
+        fixture.givenCurrentTime(NOW)
+                .andThenAPublished(started(ExcludedPlayers.none()))
+                .whenTimeAdvancesTo(NOW.plus(Deadline.MATCHMAKING_RETRY_INTERVAL))
+                .expectDispatchedCommandsMatching(exactSequenceOf(
+                        messageWithPayload(instanceOf(RoomCommand.CreateRoomCommand.class)),
+                        andNoMore()));
+        verify(pool).claimPair(TICKET, OTHER_TICKET);
+    }
+
+    @Test
     void theRoomCreated_matchesBothSearches() {
         RoomIdentifier roomId = new RoomIdentifier(TICKET.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));

@@ -157,5 +157,6 @@ mvn -pl joutio-matchmaking-infrastructure test
 - Deux répliques : `room-saga`, `matchmaking-saga`, `room-projection` et `matchmaking-projection`
   sont segmentés (`application.yml`, [axon](../../docs/backend/axon.md#segments-et-répliques)).
   Aucun `@Scheduled` : un balayeur est une tâche récurrente db-scheduler.
-- Le pool est lu dans `matchmaking-projection`, un autre processor que la saga : deux recherches
-  très rapprochées peuvent encore se manquer si la projection est en retard.
+- Le pool est lu dans `matchmaking-projection`, un autre processor que la saga : la saga relit le pool toutes les 500 ms
+  (deadline `matchmaking-retry`) tant que sa recherche court, pour ne pas manquer la recherche plus ancienne dont la
+  projection serait en retard. Métriques : `joutio_matchmaking_wait_seconds`, `joutio_matchmaking_outcomes_total`.

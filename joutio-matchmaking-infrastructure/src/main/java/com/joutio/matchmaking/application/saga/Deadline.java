@@ -31,6 +31,10 @@ public interface Deadline {
     /** Fin de la fenêtre de recherche ({@code deadlineAt}). */
     String MATCHMAKING_SEARCH = "matchmaking-search";
 
+    /** Relecture périodique du pool tant que la recherche n'a pas trouvé d'adversaire. */
+    String MATCHMAKING_RETRY = "matchmaking-retry";
+    Duration MATCHMAKING_RETRY_INTERVAL = Duration.ofMillis(500);
+
     /** Accusé {@code RoomCreatedEvent} attendu après la création de la salle d'appariement. */
     String MATCHMAKING_ROOM_CREATION = "matchmaking-room-creation";
     Duration MATCHMAKING_ROOM_CREATION_TIMEOUT = Duration.ofSeconds(30);

@@ -24,10 +24,13 @@ public class MatchmakingProjection {
 
     private final MatchmakingRepositoryPort matchmakings;
     private final QueryUpdateEmitter emitter;
+    private final MatchmakingMetrics metrics;
 
-    public MatchmakingProjection(MatchmakingRepositoryPort matchmakings, QueryUpdateEmitter emitter) {
+    public MatchmakingProjection(MatchmakingRepositoryPort matchmakings, QueryUpdateEmitter emitter,
+                                 MatchmakingMetrics metrics) {
         this.matchmakings = matchmakings;
         this.emitter = emitter;
+        this.metrics = metrics;
     }
 
     @EventHandler
@@ -48,7 +51,14 @@ public class MatchmakingProjection {
     public void on(MatchmakingEvent event, @SequenceNumber long sequence) {
         Matchmaking matchmaking = matchmakings.findById(event.matchmakingId())
                 .orElseThrow(() -> new MatchmakingProblems.MatchmakingNotFoundProblem(event.matchmakingId()));
-        save(matchmaking.apply(event, sequence));
+        Matchmaking updated = matchmaking.apply(event, sequence);
+        save(updated);
+        switch (updated.status()) {
+            case COMPLETED -> metrics.matched(updated);
+            case CANCELLED, EXPIRED, FAILED -> metrics.outcome(updated.status().name());
+            default -> {
+            }
+        }
     }
 
     private void save(Matchmaking matchmaking) {

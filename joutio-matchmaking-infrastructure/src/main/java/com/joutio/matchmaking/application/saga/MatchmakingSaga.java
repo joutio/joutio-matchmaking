@@ -7,9 +7,13 @@ import com.joutio.matchmaking.domain.event.RoomEvent;
 import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.matchmaking.domain.model.ExcludedPlayers;
 import com.joutio.matchmaking.domain.model.MatchmakingCandidate;
 import com.joutio.matchmaking.domain.model.MatchmakingFailureReason;
+import com.joutio.matchmaking.domain.model.Rating;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
+import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.matchmaking.domain.model.RoomRules;
 import com.joutio.matchmaking.domain.port.out.MatchmakingPoolPort;
 import com.joutio.microservice.core.domain.model.i18n.Language;
@@ -74,7 +78,35 @@ public class MatchmakingSaga {
 
     @Getter
     @Setter
+    private TopicIdentifier topicId;
+
+    @Getter
+    @Setter
+    private Rating rating;
+
+    @Getter
+    @Setter
+    private Set<Language> languages;
+
+    @Getter
+    @Setter
+    private TopicLanguageCoverage topicCoverage;
+
+    @Getter
+    @Setter
+    private ExcludedPlayers excludedPlayers;
+
+    @Getter
+    @Setter
+    private Instant startedAt;
+
+    @Getter
+    @Setter
     private @Nullable String searchDeadlineId;
+
+    @Getter
+    @Setter
+    private @Nullable String retryDeadlineId;
 
     @Getter
     @Setter
@@ -97,34 +129,67 @@ public class MatchmakingSaga {
     public void on(MatchmakingEvent.MatchmakingStartedEvent event) {
         this.matchmakingId = event.matchmakingId();
         this.playerId = event.playerId();
+        this.topicId = event.topicId();
+        this.rating = event.rating();
+        this.languages = event.languages();
+        this.topicCoverage = event.topicCoverage();
+        this.excludedPlayers = event.excludedPlayers();
+        this.startedAt = event.startedAt();
         this.deadlineAt = event.deadlineAt();
         this.searchDeadlineId = deadlineManager.schedule(deadlineAt, Deadline.MATCHMAKING_SEARCH);
-        for (MatchmakingCandidate candidate : pool.candidates(
-                event.topicId(),
-                event.rating(),
-                playerId,
-                CANDIDATE_LIMIT)) {
-            if (compatible(event, candidate) && pool.claimPair(matchmakingId, candidate.matchmakingId())) {
-                createRoom(event, candidate);
-                return;
+        if (!searchForOpponent()) {
+            scheduleRetry();
+        }
+    }
+
+    /**
+     * Relit le pool tant que la recherche court : la projection peut être en retard d'un événement, et deux recherches
+     * compatibles arrivées à quelques millisecondes d'écart ne doivent pas se manquer.
+     */
+    @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_RETRY)
+    public void onRetry() {
+        retryDeadlineId = null;
+        if (otherMatchmakingId != null || roomCreationDeadlineId != null) {
+            return;
+        }
+        if (!searchForOpponent()) {
+            scheduleRetry();
+        }
+    }
+
+    private void scheduleRetry() {
+        Instant now = clock.instant();
+        if (retryDeadlineId == null && now.isBefore(deadlineAt)) {
+            retryDeadlineId = deadlineManager.schedule(
+                    now.plus(Deadline.MATCHMAKING_RETRY_INTERVAL), Deadline.MATCHMAKING_RETRY);
+        }
+    }
+
+    /** @return vrai si un adversaire compatible a été réservé et la salle demandée */
+    private boolean searchForOpponent() {
+        for (MatchmakingCandidate candidate : pool.candidates(topicId, rating, playerId, CANDIDATE_LIMIT)) {
+            if (compatible(candidate) && pool.claimPair(matchmakingId, candidate.matchmakingId())) {
+                createRoom(candidate);
+                return true;
             }
         }
+        return false;
     }
 
     /** Une recherche plus ancienne, sans blocage, et assez de questions dans l'union des langues. */
-    private static boolean compatible(MatchmakingEvent.MatchmakingStartedEvent event, MatchmakingCandidate candidate) {
-        if (!candidate.startedAt().isBefore(event.startedAt())) {
+    private boolean compatible(MatchmakingCandidate candidate) {
+        if (!candidate.startedAt().isBefore(startedAt)) {
             return false;
         }
-        if (event.excludedPlayers().contains(candidate.playerId())) {
+        if (excludedPlayers.contains(candidate.playerId())) {
             return false;
         }
-        Set<Language> languages = new HashSet<>(event.languages());
+        Set<Language> languages = new HashSet<>(this.languages);
         languages.addAll(candidate.languages());
-        return event.topicCoverage().approvedCountFor(languages) >= RoomRules.QUESTIONS_PER_GAME;
+        return topicCoverage.approvedCountFor(languages) >= RoomRules.QUESTIONS_PER_GAME;
     }
 
-    private void createRoom(MatchmakingEvent.MatchmakingStartedEvent event, MatchmakingCandidate candidate) {
+    private void createRoom(MatchmakingCandidate candidate) {
         RoomIdentifier roomId = roomOf(matchmakingId);
         this.otherMatchmakingId = candidate.matchmakingId();
         this.otherPlayerId = candidate.playerId();
@@ -140,7 +205,7 @@ public class MatchmakingSaga {
                 roomId);
         commandGateway.send(new RoomCommand.CreateRoomCommand(
                 roomId,
-                event.topicId(),
+                topicId,
                 playerId,
                 candidate.playerId(),
                 RoomOrigin.MATCHMAKING,
@@ -150,11 +215,12 @@ public class MatchmakingSaga {
     }
 
     /**
-     * Une recherche crée au plus une salle, qui porte son identifiant : une création rejouée vise la même salle au lieu
-     * d'en ouvrir une seconde.
+     * Une recherche crée au plus une salle, dont l'identifiant dérive du ticket : une création rejouée vise la même
+     * salle au lieu d'en ouvrir une seconde. Le préfixe évite la collision d'identifiant avec l'agrégat
+     * {@code Matchmaking} dans le même event store (identifiants uniques par service).
      */
     private static RoomIdentifier roomOf(MatchmakingIdentifier matchmakingId) {
-        return new RoomIdentifier(matchmakingId.value());
+        return new RoomIdentifier("room-" + matchmakingId.value());
     }
 
     @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_SEARCH)
@@ -255,6 +321,10 @@ public class MatchmakingSaga {
         if (searchDeadlineId != null) {
             deadlineManager.cancelSchedule(Deadline.MATCHMAKING_SEARCH, searchDeadlineId);
             searchDeadlineId = null;
+        }
+        if (retryDeadlineId != null) {
+            deadlineManager.cancelSchedule(Deadline.MATCHMAKING_RETRY, retryDeadlineId);
+            retryDeadlineId = null;
         }
     }
 
