@@ -1,3 +1,9 @@
+## [0.4.0](https://github.com/joutio/joutio-matchmaking/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+### Features
+
+* **matchmaking:** retry pool search and fix room id collision ([6a538d7](https://github.com/joutio/joutio-matchmaking/commit/6a538d7e6c43f3fd8514c4088f885b4440472acd))
+
 ## [0.3.0](https://github.com/joutio/joutio-matchmaking/compare/v0.2.0...v0.3.0) (2026-12-10)
 
 ### ⚠ BREAKING CHANGES
