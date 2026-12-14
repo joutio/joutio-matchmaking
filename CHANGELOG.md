@@ -1,3 +1,9 @@
+## [0.4.1](https://github.com/joutio/joutio-matchmaking/compare/v0.4.0...v0.4.1) (2026-12-14)
+
+### Bug Fixes
+
+* **matchmaking:** avoid claim conflicts when retrying pool search ([d4b9cb7](https://github.com/joutio/joutio-matchmaking/commit/d4b9cb7a421883ddc633dc59c6c2ec5d32ce48bf))
+
 ## [0.4.0](https://github.com/joutio/joutio-matchmaking/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 ### Features
