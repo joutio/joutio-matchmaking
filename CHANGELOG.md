@@ -1,3 +1,9 @@
+## [0.4.3](https://github.com/joutio/joutio-matchmaking/compare/v0.4.2...v0.4.3) (2026-12-15)
+
+### Bug Fixes
+
+* **matchmaking:** pin published domain contracts ([3132cd0](https://github.com/joutio/joutio-matchmaking/commit/3132cd0e91ec95cf740f094729d9bfbbb5682bc0))
+
 ## [0.4.2](https://github.com/joutio/joutio-matchmaking/compare/v0.4.1...v0.4.2) (2026-12-15)
 
 ### Bug Fixes
