@@ -1,3 +1,9 @@
+## [0.4.4](https://github.com/joutio/joutio-matchmaking/compare/v0.4.3...v0.4.4) (2026-12-15)
+
+### Bug Fixes
+
+* **deps:** bump joutio-parent to 0.8.0 ([dc156ca](https://github.com/joutio/joutio-matchmaking/commit/dc156ca0bd136fbe51103fabe24de72f6545cc8e))
+
 ## [0.4.3](https://github.com/joutio/joutio-matchmaking/compare/v0.4.2...v0.4.3) (2026-12-15)
 
 ### Bug Fixes
