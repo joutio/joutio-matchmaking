@@ -149,7 +149,7 @@ class MatchmakingSagaTest {
 
     @Test
     void theRoomCreated_matchesBothSearches() {
-        RoomIdentifier roomId = new RoomIdentifier(TICKET.value());
+        RoomIdentifier roomId = new RoomIdentifier("room-" + TICKET.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
         when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
 
@@ -163,7 +163,7 @@ class MatchmakingSagaTest {
 
     @Test
     void aFailedRoom_failsBothSearches() {
-        RoomIdentifier roomId = new RoomIdentifier(TICKET.value());
+        RoomIdentifier roomId = new RoomIdentifier("room-" + TICKET.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
         when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
 

@@ -123,7 +123,7 @@ La salle porte ses participants (`RoomParticipant` : rôle, présence, prochain 
 
 Persistance, une ligne par fait lu (`V3`) : `room_entry` (salle), `room_participant` (un joueur dans une salle : table
 des salles d'un joueur), `matchmaking_entry` (recherche et pool), `matchmaking_claim`. Méthodes dérivées seulement
-(`DerivedQueriesTest`) ; les filtres entre deux joueurs et le tri du pool se font en mémoire.
+(`DerivedQueriesTest`), sauf la réservation `insertIfAbsent` (`insert … on conflict do nothing` natif) ; les filtres entre deux joueurs et le tri du pool se font en mémoire.
 
 ## Contrats (`joutio-matchmaking-domain`)
 

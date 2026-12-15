@@ -17,6 +17,16 @@ public class MatchmakingMetrics {
 
     static final String WAIT = "joutio.matchmaking.wait";
     static final String OUTCOMES = "joutio.matchmaking.outcomes";
+    /** Paliers de l'histogramme d'attente : p95 et alerte à 30 s sans la centaine de séries d'un histogramme complet. */
+    private static final Duration[] WAIT_BUCKETS = {
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(2),
+            Duration.ofSeconds(5),
+            Duration.ofSeconds(10),
+            Duration.ofSeconds(15),
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(60)
+    };
 
     private final MeterRegistry meterRegistry;
 
@@ -29,6 +39,7 @@ public class MatchmakingMetrics {
         Timer.builder(WAIT)
                 .description("Attente d'un ticket d'appariement avant appariement")
                 .tag("outcome", "MATCHED")
+                .serviceLevelObjectives(WAIT_BUCKETS)
                 .register(meterRegistry)
                 .record(Duration.between(matchmaking.createdAt(), matchmaking.updatedAt()));
         outcome("MATCHED");

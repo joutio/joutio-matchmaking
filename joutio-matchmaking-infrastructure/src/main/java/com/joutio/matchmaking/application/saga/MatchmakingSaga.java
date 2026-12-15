@@ -158,11 +158,10 @@ public class MatchmakingSaga {
         }
     }
 
+    /** Relance dans l'intervalle, compté par le gestionnaire de deadlines : l'échéance de la recherche l'arrête. */
     private void scheduleRetry() {
-        Instant now = clock.instant();
-        if (retryDeadlineId == null && now.isBefore(deadlineAt)) {
-            retryDeadlineId = deadlineManager.schedule(
-                    now.plus(Deadline.MATCHMAKING_RETRY_INTERVAL), Deadline.MATCHMAKING_RETRY);
+        if (retryDeadlineId == null && clock.instant().isBefore(deadlineAt)) {
+            retryDeadlineId = deadlineManager.schedule(Deadline.MATCHMAKING_RETRY_INTERVAL, Deadline.MATCHMAKING_RETRY);
         }
     }
 
