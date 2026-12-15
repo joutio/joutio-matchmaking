@@ -1,3 +1,9 @@
+## [0.4.2](https://github.com/joutio/joutio-matchmaking/compare/v0.4.1...v0.4.2) (2026-12-15)
+
+### Bug Fixes
+
+* **matchmaking:** schedule pool retries by interval and record wait buckets ([7fdf42f](https://github.com/joutio/joutio-matchmaking/commit/7fdf42f6c18b13f7f9e244e27f30f1b1a50892d0))
+
 ## [0.4.1](https://github.com/joutio/joutio-matchmaking/compare/v0.4.0...v0.4.1) (2026-12-14)
 
 ### Bug Fixes
