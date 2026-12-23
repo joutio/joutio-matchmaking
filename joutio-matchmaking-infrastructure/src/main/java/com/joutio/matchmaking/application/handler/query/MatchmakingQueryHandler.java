@@ -1,6 +1,6 @@
 package com.joutio.matchmaking.application.handler.query;
 
-import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
+import com.joutio.matchmaking.application.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.query.Matchmaking;
 import com.joutio.matchmaking.domain.query.MatchmakingQuery;
 import org.axonframework.queryhandling.QueryHandler;

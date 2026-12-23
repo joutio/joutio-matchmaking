@@ -34,10 +34,10 @@ public class MatchmakingMetrics {
         this.meterRegistry = meterRegistry;
     }
 
-    /** Recherche appariée : l'attente court du lancement du ticket à l'appariement. */
+    /** Recherche appariée : l'attente court du lancement de la recherche à l'appariement. */
     public void matched(Matchmaking matchmaking) {
         Timer.builder(WAIT)
-                .description("Attente d'un ticket d'appariement avant appariement")
+                .description("Attente d'une recherche d'adversaire avant appariement")
                 .tag("outcome", "MATCHED")
                 .serviceLevelObjectives(WAIT_BUCKETS)
                 .register(meterRegistry)

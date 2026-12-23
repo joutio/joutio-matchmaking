@@ -3,12 +3,27 @@ package com.joutio.matchmaking.application.saga;
 import java.time.Duration;
 
 /**
- * Noms et durées opérationnelles des deadlines des salles et des recherches. Les échéances métier (invitation, attente,
- * fenêtre de recherche) sont dans {@code RoomRules} et {@code MatchmakingRules}, et arrivent portées par les événements.
+ * Noms et durées opérationnelles des deadlines des défis, des salles et des recherches. Les échéances métier (réponse à
+ * un défi, attente des joueurs, fenêtre de recherche) sont dans {@code ChallengeRules}, {@code RoomRules} et
+ * {@code MatchmakingRules}, et arrivent portées par les événements.
  */
 public interface Deadline {
 
-    /** Échéance de l'étape en cours d'une salle ({@code expiresAt}). */
+    /** Échéance de la réponse à un défi ({@code expiresAt}), deadline de l'agrégat. */
+    String CHALLENGE_EXPIRY = "challenge-expiry";
+
+    /** Un défi terminé est gardé ce temps, puis purgé (deadline de l'agrégat). */
+    String CHALLENGE_PURGE = "challenge-purge";
+    Duration CHALLENGE_RETENTION = Duration.ofMinutes(2);
+
+    /** Accusé {@code RoomCreatedEvent} attendu après la création du salon d'un défi accepté. */
+    String CHALLENGE_ROOM_CREATION = "challenge-room-creation";
+    Duration CHALLENGE_ROOM_CREATION_TIMEOUT = Duration.ofSeconds(30);
+
+    /** Balayeur : marge au-delà d'une échéance ou d'une rétention de défi avant de rattraper une deadline perdue. */
+    Duration CHALLENGE_SWEEP_GRACE = Duration.ofMinutes(10);
+
+    /** Échéance de l'attente des joueurs d'une salle ({@code expiresAt}). */
     String ROOM_EXPIRY = "room-expiry";
 
     /** Accusé {@code GameCreatedEvent} attendu après l'envoi de {@code CreateGameCommand}. */

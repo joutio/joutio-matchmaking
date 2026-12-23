@@ -1,11 +1,11 @@
 package com.joutio.matchmaking.infrastructure.out.query;
 
 import com.joutio.game.domain.query.GameQuery;
+import com.joutio.matchmaking.application.port.out.PlayedQuestionsPort;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.identifier.QuestionIdentifier;
 import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
 import com.joutio.matchmaking.domain.model.PlayedQuestions;
-import com.joutio.matchmaking.domain.port.out.PlayedQuestionsPort;
 import com.joutio.microservice.core.infrastructure.axon.QueryResponseTypes;
 import org.axonframework.queryhandling.QueryGateway;
 import org.jmolecules.architecture.hexagonal.SecondaryAdapter;

@@ -7,71 +7,76 @@ import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
 import com.joutio.matchmaking.domain.model.BotDifficulty;
 import com.joutio.matchmaking.domain.model.DrawnQuestions;
 import com.joutio.matchmaking.domain.model.PlayedQuestions;
-import com.joutio.matchmaking.domain.model.PlayerSnapshot;
 import com.joutio.matchmaking.domain.model.RoomCancelReason;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomLeaveReason;
-import com.joutio.matchmaking.domain.model.RoomOrigin;
 import org.axonframework.modelling.command.TargetAggregateIdentifier;
 import org.jmolecules.architecture.cqrs.Command;
 import org.jspecify.annotations.Nullable;
 
-import java.time.Instant;
-
 /**
- * Commandes de la salle : défi ou revanche (invité nommé qui accepte), salon partagé par lien, appariement, ou
- * entraînement contre le bot. Chacune porte son instant.
+ * Commandes de la salle : salon partagé par lien, entraînement contre le bot, salon d'un défi accepté, ou appariement.
+ * Aucune ne porte d'instant : le handler le fixe. Celles d'un joueur ne portent que son intention, les faits qui les
+ * jugent sont lus côté commande.
  */
 public sealed interface RoomCommand {
 
     RoomIdentifier roomId();
 
     /**
-     * Ouvre une salle ; le créateur en est l'initiateur. L'origine décide du second joueur ({@link RoomOrigin}) : défi,
-     * revanche et appariement nomment l'invité, un entraînement nomme le bot et son niveau, un salon partagé n'en nomme
-     * pas. {@code sourceGameId} : partie terminée d'origine d'une revanche.
+     * Le joueur ouvre un salon partagé par lien sur un sujet : le premier qui entre devient son adversaire.
+     * L'identifiant est préparé par l'appelant.
      */
     @Command
-    record CreateRoomCommand(
+    record CreateSharedRoomCommand(
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId
+    ) implements RoomCommand {
+    }
+
+    /** Le joueur s'entraîne contre le bot, présent dès la création ; sans niveau, {@code NORMAL}. */
+    @Command
+    record CreateBotRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
             TopicIdentifier topicId,
             PlayerIdentifier initiatorId,
-            @Nullable PlayerIdentifier inviteeId,
-            RoomOrigin origin,
-            @Nullable BotDifficulty botDifficulty,
-            @Nullable GameIdentifier sourceGameId,
-            Instant createdAt
-    ) implements RoomCommand {
-    }
-
-    /** L'invité accepte le défi : la salle attend les deux joueurs. */
-    @Command
-    record AcceptRoomInvitationCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            PlayerIdentifier playerId,
-            Instant acceptedAt
-    ) implements RoomCommand {
-    }
-
-    /** L'invité refuse le défi : la salle se termine. */
-    @Command
-    record DeclineRoomInvitationCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            PlayerIdentifier playerId,
-            Instant declinedAt
+            @Nullable BotDifficulty botDifficulty
     ) implements RoomCommand {
     }
 
     /**
-     * Le joueur entre dans la salle, constaté par le BFF ; le second humain d'un salon partagé y devient invité.
-     * {@code player} : son profil, préparé par le BFF.
+     * Le salon d'un défi accepté ({@code ChallengeRoomSaga}) : le lanceur et l'adversaire, sur le sujet du défi ;
+     * {@code sourceGameId} : partie d'origine d'une revanche. Le défi a été jugé à son envoi.
+     */
+    @Command
+    record CreateChallengeRoomCommand(
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier challengerId,
+            PlayerIdentifier opponentId,
+            @Nullable GameIdentifier sourceGameId
+    ) implements RoomCommand {
+    }
+
+    /** Le salon de deux joueurs appariés ({@code MatchmakingSaga}), chacun ayant consenti en cherchant. */
+    @Command
+    record CreateMatchedRoomCommand(
+            @TargetAggregateIdentifier RoomIdentifier roomId,
+            TopicIdentifier topicId,
+            PlayerIdentifier initiatorId,
+            PlayerIdentifier inviteeId
+    ) implements RoomCommand {
+    }
+
+    /**
+     * Le joueur entre dans la salle, constaté par le BFF ; le second humain d'un salon partagé y devient invité. Son
+     * instantané (pseudonyme, langue, XP du sujet, Elo) est lu côté commande.
      */
     @Command
     record EnterRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            PlayerIdentifier playerId,
-            PlayerSnapshot player,
-            Instant enteredAt
+            PlayerIdentifier playerId
     ) implements RoomCommand {
     }
 
@@ -80,20 +85,15 @@ public sealed interface RoomCommand {
     record LeaveRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
             PlayerIdentifier playerId,
-            RoomLeaveReason reason,
-            Instant leftAt
+            RoomLeaveReason reason
     ) implements RoomCommand {
     }
 
-    /**
-     * Relance, selon l'étape : en invitation, le lanceur renvoie son défi ; en attente des joueurs, un joueur présent
-     * appelle l'autre, absent.
-     */
+    /** Un joueur présent appelle l'autre, absent (« wizz »). */
     @Command
     record RemindRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            PlayerIdentifier playerId,
-            Instant remindedAt
+            PlayerIdentifier playerId
     ) implements RoomCommand {
     }
 
@@ -102,16 +102,14 @@ public sealed interface RoomCommand {
     record CancelRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
             PlayerIdentifier playerId,
-            RoomCancelReason reason,
-            Instant cancelledAt
+            RoomCancelReason reason
     ) implements RoomCommand {
     }
 
     /** Préparation (saga) : les profils des joueurs, portés par leurs entrées, sont réunis. */
     @Command
     record MarkRoomPlayersLoadedCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            Instant loadedAt
+            @TargetAggregateIdentifier RoomIdentifier roomId
     ) implements RoomCommand {
     }
 
@@ -119,8 +117,7 @@ public sealed interface RoomCommand {
     @Command
     record MarkRoomPlayedQuestionsLoadedCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            PlayedQuestions playedQuestions,
-            Instant loadedAt
+            PlayedQuestions playedQuestions
     ) implements RoomCommand {
     }
 
@@ -128,16 +125,14 @@ public sealed interface RoomCommand {
     @Command
     record MarkRoomQuestionsLoadedCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            DrawnQuestions questions,
-            Instant loadedAt
+            DrawnQuestions questions
     ) implements RoomCommand {
     }
 
     /** Préparation (saga) : le sujet est toujours publié, la partie peut être créée. */
     @Command
     record MarkRoomTopicAvailableCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            Instant checkedAt
+            @TargetAggregateIdentifier RoomIdentifier roomId
     ) implements RoomCommand {
     }
 
@@ -145,8 +140,7 @@ public sealed interface RoomCommand {
     @Command
     record MarkRoomGameCreatedCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            GameIdentifier gameId,
-            Instant gameCreatedAt
+            GameIdentifier gameId
     ) implements RoomCommand {
     }
 
@@ -154,8 +148,7 @@ public sealed interface RoomCommand {
     @Command
     record CompleteRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            GameIdentifier gameId,
-            Instant completedAt
+            GameIdentifier gameId
     ) implements RoomCommand {
     }
 
@@ -163,24 +156,21 @@ public sealed interface RoomCommand {
     @Command
     record FailRoomCommand(
             @TargetAggregateIdentifier RoomIdentifier roomId,
-            RoomFailureReason reason,
-            Instant failedAt
+            RoomFailureReason reason
     ) implements RoomCommand {
     }
 
-    /** Saga, balayeur : l'échéance de l'étape en cours est passée. */
+    /** Saga, balayeur : l'échéance est passée ; sans effet avant. */
     @Command
     record ExpireRoomCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            Instant expiredAt
+            @TargetAggregateIdentifier RoomIdentifier roomId
     ) implements RoomCommand {
     }
 
     /** Saga, balayeur : purge d'une salle terminée, après sa rétention. */
     @Command
     record PurgeRoomCommand(
-            @TargetAggregateIdentifier RoomIdentifier roomId,
-            Instant purgedAt
+            @TargetAggregateIdentifier RoomIdentifier roomId
     ) implements RoomCommand {
     }
 }

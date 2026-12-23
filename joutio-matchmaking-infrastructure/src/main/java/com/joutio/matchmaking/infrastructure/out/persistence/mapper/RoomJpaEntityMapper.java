@@ -39,7 +39,6 @@ public final class RoomJpaEntityMapper {
                 .gameId(nullableGame(entity.getGameId()))
                 .createdAt(entity.getCreatedAt())
                 .expiresAt(entity.getExpiresAt())
-                .remindableAt(entity.getRemindableAt())
                 .failureReason(entity.getFailureReason())
                 .updatedAt(entity.getUpdatedAt())
                 .version(entity.getVersion())
@@ -57,7 +56,6 @@ public final class RoomJpaEntityMapper {
         entity.setGameId(nullableValue(room.gameId()));
         entity.setCreatedAt(room.createdAt());
         entity.setExpiresAt(room.expiresAt());
-        entity.setRemindableAt(room.remindableAt());
         entity.setFailureReason(room.failureReason());
         entity.setUpdatedAt(room.updatedAt());
         entity.setVersion(room.version());

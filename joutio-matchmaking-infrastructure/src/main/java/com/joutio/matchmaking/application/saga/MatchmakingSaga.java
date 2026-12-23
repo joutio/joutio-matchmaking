@@ -1,5 +1,6 @@
 package com.joutio.matchmaking.application.saga;
 
+import com.joutio.matchmaking.application.port.out.MatchmakingPoolPort;
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
@@ -12,10 +13,8 @@ import com.joutio.matchmaking.domain.model.ExcludedPlayers;
 import com.joutio.matchmaking.domain.model.MatchmakingCandidate;
 import com.joutio.matchmaking.domain.model.MatchmakingFailureReason;
 import com.joutio.matchmaking.domain.model.Rating;
-import com.joutio.matchmaking.domain.model.RoomOrigin;
-import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.matchmaking.domain.model.RoomRules;
-import com.joutio.matchmaking.domain.port.out.MatchmakingPoolPort;
+import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
 import com.joutio.microservice.core.domain.model.i18n.Language;
 import lombok.Getter;
 import lombok.Setter;
@@ -199,27 +198,18 @@ public class MatchmakingSaga {
         this.otherPlayerId = candidate.playerId();
         cancelSearch();
         SagaLifecycle.associateWith("roomId", roomId.value());
-        Instant now = clock.instant();
         this.roomCreationDeadlineId = deadlineManager.schedule(
-                now.plus(Deadline.MATCHMAKING_ROOM_CREATION_TIMEOUT),
+                Deadline.MATCHMAKING_ROOM_CREATION_TIMEOUT,
                 Deadline.MATCHMAKING_ROOM_CREATION);
         logger.info("Création de salle demandée: matchmakingId={}, otherMatchmakingId={}, roomId={}",
                 matchmakingId,
                 otherMatchmakingId,
                 roomId);
-        commandGateway.send(new RoomCommand.CreateRoomCommand(
-                roomId,
-                topicId,
-                playerId,
-                candidate.playerId(),
-                RoomOrigin.MATCHMAKING,
-                null,
-                null,
-                now));
+        commandGateway.send(new RoomCommand.CreateMatchedRoomCommand(roomId, topicId, playerId, candidate.playerId()));
     }
 
     /**
-     * Une recherche crée au plus une salle, dont l'identifiant dérive du ticket : une création rejouée vise la même
+     * Une recherche crée au plus une salle, dont l'identifiant dérive de la recherche : une création rejouée vise la même
      * salle au lieu d'en ouvrir une seconde. Le préfixe évite la collision d'identifiant avec l'agrégat
      * {@code Matchmaking} dans le même event store (identifiants uniques par service).
      */
@@ -229,7 +219,7 @@ public class MatchmakingSaga {
 
     @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_SEARCH)
     public void onSearchEnded() {
-        commandGateway.send(new MatchmakingCommand.ExpireMatchmakingCommand(matchmakingId, deadlineAt));
+        commandGateway.send(new MatchmakingCommand.ExpireMatchmakingCommand(matchmakingId));
     }
 
     /** La salle existe : les deux recherches sont appariées. */
@@ -239,33 +229,31 @@ public class MatchmakingSaga {
         commandGateway.send(new MatchmakingCommand.MarkMatchmakingMatchedCommand(
                 matchmakingId,
                 otherPlayerId,
-                event.roomId(),
-                event.createdAt()));
+                event.roomId()));
         commandGateway.send(new MatchmakingCommand.MarkMatchmakingMatchedCommand(
                 otherMatchmakingId,
                 playerId,
-                event.roomId(),
-                event.createdAt()));
+                event.roomId()));
     }
 
     @SagaEventHandler(associationProperty = "roomId")
     public void on(RoomEvent.RoomFailedEvent event) {
-        failBoth(MatchmakingFailureReason.ROOM_FAILED, event.failedAt());
+        failBoth(MatchmakingFailureReason.ROOM_FAILED);
     }
 
     @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_ROOM_CREATION)
     public void onRoomCreationTimeout() {
-        failBoth(MatchmakingFailureReason.ROOM_CREATION_TIMEOUT, clock.instant());
+        failBoth(MatchmakingFailureReason.ROOM_CREATION_TIMEOUT);
     }
 
-    private void failBoth(MatchmakingFailureReason reason, Instant failedAt) {
+    private void failBoth(MatchmakingFailureReason reason) {
         cancelRoomCreation();
         logger.info("Échec de la salle d'appariement: matchmakingId={}, otherMatchmakingId={}, reason={}",
                 matchmakingId,
                 otherMatchmakingId,
                 reason);
-        commandGateway.send(new MatchmakingCommand.FailMatchmakingCommand(matchmakingId, reason, failedAt));
-        commandGateway.send(new MatchmakingCommand.FailMatchmakingCommand(otherMatchmakingId, reason, failedAt));
+        commandGateway.send(new MatchmakingCommand.FailMatchmakingCommand(matchmakingId, reason));
+        commandGateway.send(new MatchmakingCommand.FailMatchmakingCommand(otherMatchmakingId, reason));
     }
 
     /** Échec synchrone d'un handler (pool) : la recherche échoue au lieu de bloquer le processor. */
@@ -274,8 +262,7 @@ public class MatchmakingSaga {
         logger.error("Échec de l'appariement: matchmakingId={}", matchmakingId, exception);
         commandGateway.send(new MatchmakingCommand.FailMatchmakingCommand(
                 matchmakingId,
-                MatchmakingFailureReason.MATCHMAKING_ERROR,
-                clock.instant()));
+                MatchmakingFailureReason.MATCHMAKING_ERROR));
     }
 
     @SagaEventHandler(associationProperty = "matchmakingId")
@@ -300,7 +287,7 @@ public class MatchmakingSaga {
 
     @DeadlineHandler(deadlineName = Deadline.MATCHMAKING_PURGE)
     public void onPurge() {
-        commandGateway.send(new MatchmakingCommand.PurgeMatchmakingCommand(matchmakingId, clock.instant()));
+        commandGateway.send(new MatchmakingCommand.PurgeMatchmakingCommand(matchmakingId));
     }
 
     @EndSaga

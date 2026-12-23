@@ -1,6 +1,6 @@
 package com.joutio.matchmaking.application.handler.query;
 
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.domain.query.RoomQuery;
 import org.axonframework.queryhandling.QueryHandler;
@@ -28,5 +28,11 @@ public class RoomQueryHandler {
     @QueryHandler
     public List<Room> handle(RoomQuery.GetRoomsByPlayerQuery query) {
         return rooms.findActiveByPlayer(query.playerId());
+    }
+
+    /** Veille : aucune valeur initiale, seuls les changements suivants sont poussés. */
+    @QueryHandler
+    public @Nullable Room handle(RoomQuery.WatchRoomsQuery query) {
+        return null;
     }
 }

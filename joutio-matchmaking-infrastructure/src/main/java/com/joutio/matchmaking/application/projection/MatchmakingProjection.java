@@ -1,8 +1,8 @@
 package com.joutio.matchmaking.application.projection;
 
+import com.joutio.matchmaking.application.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
 import com.joutio.matchmaking.domain.exception.MatchmakingProblems;
-import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.query.Matchmaking;
 import com.joutio.matchmaking.domain.query.MatchmakingQuery.GetMatchmakingQuery;
 import org.axonframework.config.ProcessingGroup;

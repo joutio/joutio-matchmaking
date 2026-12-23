@@ -1,9 +1,9 @@
 package com.joutio.matchmaking.application.handler.event;
 
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.model.RoomLeaveReason;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.player.domain.event.PlayerPresenceEvent.PlayerWentOfflineEvent;
 import org.axonframework.commandhandling.gateway.CommandGateway;
@@ -51,8 +51,7 @@ public class OfflinePlayerRoomHandler {
             commandGateway.send(new RoomCommand.LeaveRoomCommand(
                     room.roomId(),
                     playerId,
-                    RoomLeaveReason.OFFLINE,
-                    event.at()));
+                    RoomLeaveReason.OFFLINE));
         }
     }
 }

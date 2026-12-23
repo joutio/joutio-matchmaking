@@ -1,9 +1,9 @@
 package com.joutio.matchmaking.application.service;
 
+import com.joutio.matchmaking.application.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.application.saga.Deadline;
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
 import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
-import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
 import org.axonframework.commandhandling.gateway.CommandGateway;
 import org.jmolecules.ddd.annotation.Service;
 import org.slf4j.Logger;
@@ -42,11 +42,11 @@ public class MatchmakingSweepService {
         Instant expireBefore = now.minus(Deadline.MATCHMAKING_EXPIRY_GRACE);
         for (MatchmakingIdentifier matchmakingId : matchmakings.findSearchingExpiredBefore(expireBefore)) {
             logger.warn("Recherche restée ouverte après son échéance, expirée: matchmakingId={}", matchmakingId);
-            send(new MatchmakingCommand.ExpireMatchmakingCommand(matchmakingId, now), matchmakingId);
+            send(new MatchmakingCommand.ExpireMatchmakingCommand(matchmakingId), matchmakingId);
         }
         Instant purgeBefore = now.minus(Deadline.MATCHMAKING_RETENTION).minus(Deadline.MATCHMAKING_SWEEP_GRACE);
         for (MatchmakingIdentifier matchmakingId : matchmakings.findTerminalUpdatedBefore(purgeBefore)) {
-            send(new MatchmakingCommand.PurgeMatchmakingCommand(matchmakingId, now), matchmakingId);
+            send(new MatchmakingCommand.PurgeMatchmakingCommand(matchmakingId), matchmakingId);
         }
     }
 

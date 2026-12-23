@@ -59,9 +59,6 @@ public class RoomJpaEntity {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
-    @Column(name = "remindable_at")
-    private Instant remindableAt;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "failure_reason")
     private RoomFailureReason failureReason;

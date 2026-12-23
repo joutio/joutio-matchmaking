@@ -1,5 +1,10 @@
 package com.joutio.matchmaking.application.service;
 
+import com.joutio.matchmaking.application.port.out.ChallengeRepositoryPort;
+import com.joutio.matchmaking.domain.command.ChallengeCommand;
+import com.joutio.matchmaking.domain.identifier.ChallengeIdentifier;
+import com.joutio.matchmaking.application.port.out.MatchmakingRepositoryPort;
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.application.saga.Deadline;
 import com.joutio.matchmaking.application.saga.RoomFailureRecorder;
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
@@ -7,8 +12,6 @@ import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
 import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
-import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.axonframework.commandhandling.gateway.CommandGateway;
 import org.junit.jupiter.api.Test;
@@ -54,10 +57,9 @@ class SweepServicesTest {
 
         sweep.sweep();
 
-        verify(commandGateway).send(new RoomCommand.ExpireRoomCommand(open, NOW));
-        verify(commandGateway).send(
-                new RoomCommand.FailRoomCommand(stalled, RoomFailureReason.ROOM_PREPARATION_STALLED, NOW));
-        verify(commandGateway).send(new RoomCommand.PurgeRoomCommand(ended, NOW));
+        verify(commandGateway).send(new RoomCommand.ExpireRoomCommand(open));
+        verify(commandGateway).send(new RoomCommand.FailRoomCommand(stalled, RoomFailureReason.ROOM_PREPARATION_STALLED));
+        verify(commandGateway).send(new RoomCommand.PurgeRoomCommand(ended));
     }
 
     @Test
@@ -74,7 +76,30 @@ class SweepServicesTest {
 
         sweep.sweep();
 
-        verify(commandGateway).send(new MatchmakingCommand.ExpireMatchmakingCommand(searching, NOW));
-        verify(commandGateway).send(new MatchmakingCommand.PurgeMatchmakingCommand(ended, NOW));
+        verify(commandGateway).send(new MatchmakingCommand.ExpireMatchmakingCommand(searching));
+        verify(commandGateway).send(new MatchmakingCommand.PurgeMatchmakingCommand(ended));
+    }
+
+    @Test
+    void challenges_expireFailOrPurgeByTheirLastFact() {
+        ChallengeRepositoryPort challenges = Mockito.mock(ChallengeRepositoryPort.class);
+        ChallengeIdentifier pending = new ChallengeIdentifier("pending");
+        ChallengeIdentifier stalled = new ChallengeIdentifier("stalled");
+        when(challenges.findAcceptedUpdatedBefore(
+                NOW.minus(Deadline.CHALLENGE_ROOM_CREATION_TIMEOUT).minus(Deadline.CHALLENGE_SWEEP_GRACE)))
+                .thenReturn(List.of(stalled));
+        ChallengeIdentifier settled = new ChallengeIdentifier("settled");
+        when(challenges.findPendingExpiredBefore(NOW.minus(Deadline.CHALLENGE_SWEEP_GRACE)))
+                .thenReturn(List.of(pending));
+        when(challenges.findSettledUpdatedBefore(
+                NOW.minus(Deadline.CHALLENGE_RETENTION).minus(Deadline.CHALLENGE_SWEEP_GRACE)))
+                .thenReturn(List.of(settled));
+        ChallengeSweepService sweep = new ChallengeSweepService(challenges, commandGateway, CLOCK);
+
+        sweep.sweep();
+
+        verify(commandGateway).send(new ChallengeCommand.ExpireChallengeCommand(pending));
+        verify(commandGateway).send(new ChallengeCommand.FailChallengeCommand(stalled));
+        verify(commandGateway).send(new ChallengeCommand.PurgeChallengeCommand(settled));
     }
 }

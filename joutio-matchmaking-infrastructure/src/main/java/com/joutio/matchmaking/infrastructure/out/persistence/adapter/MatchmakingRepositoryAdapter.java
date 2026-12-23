@@ -1,5 +1,7 @@
 package com.joutio.matchmaking.infrastructure.out.persistence.adapter;
 
+import com.joutio.matchmaking.application.port.out.MatchmakingPoolPort;
+import com.joutio.matchmaking.application.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.identifier.MatchmakingIdentifier;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
@@ -7,8 +9,6 @@ import com.joutio.matchmaking.domain.model.MatchmakingCandidate;
 import com.joutio.matchmaking.domain.model.MatchmakingRules;
 import com.joutio.matchmaking.domain.model.MatchmakingStatus;
 import com.joutio.matchmaking.domain.model.Rating;
-import com.joutio.matchmaking.domain.port.out.MatchmakingPoolPort;
-import com.joutio.matchmaking.domain.port.out.MatchmakingRepositoryPort;
 import com.joutio.matchmaking.domain.query.Matchmaking;
 import com.joutio.matchmaking.infrastructure.out.persistence.entity.MatchmakingClaimJpaEntity;
 import com.joutio.matchmaking.infrastructure.out.persistence.entity.MatchmakingJpaEntity;
@@ -22,8 +22,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Clock;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;

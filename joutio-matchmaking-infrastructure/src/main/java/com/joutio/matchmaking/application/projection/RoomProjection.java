@@ -1,10 +1,11 @@
 package com.joutio.matchmaking.application.projection;
 
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.event.RoomEvent;
 import com.joutio.matchmaking.domain.exception.RoomProblems;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.domain.query.RoomQuery.GetRoomQuery;
+import com.joutio.matchmaking.domain.query.RoomQuery.WatchRoomsQuery;
 import org.axonframework.config.ProcessingGroup;
 import org.axonframework.eventhandling.EventHandler;
 import org.axonframework.eventhandling.SequenceNumber;
@@ -15,8 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Les salles servies : chaque {@link RoomEvent} s'applique à la salle ({@link Room#apply}), qui est enregistrée
- * (supprimée à sa purge), puis la salle entière est poussée aux abonnés de {@link GetRoomQuery} au commit. Une purge
- * ne pousse rien : l'état terminal reste affiché.
+ * (supprimée à sa purge), puis la salle entière est poussée au commit aux abonnés de {@link GetRoomQuery} et à ceux de
+ * {@link WatchRoomsQuery} de ses participants. Une purge ne pousse rien : l'état terminal reste affiché.
  */
 @Component
 @ProcessingGroup("room-projection")
@@ -53,5 +54,6 @@ public class RoomProjection {
     private void save(Room room) {
         rooms.save(room);
         emitter.emit(GetRoomQuery.class, query -> query.roomId().equals(room.roomId()), room);
+        emitter.emit(WatchRoomsQuery.class, query -> room.includes(query.playerId()), room);
     }
 }

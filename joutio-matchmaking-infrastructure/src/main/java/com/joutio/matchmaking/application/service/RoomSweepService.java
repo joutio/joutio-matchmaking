@@ -1,11 +1,11 @@
 package com.joutio.matchmaking.application.service;
 
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.application.saga.Deadline;
 import com.joutio.matchmaking.application.saga.RoomFailureRecorder;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import org.axonframework.commandhandling.gateway.CommandGateway;
 import org.jmolecules.ddd.annotation.Service;
 import org.slf4j.Logger;
@@ -18,7 +18,7 @@ import java.time.Instant;
 /**
  * Filet des salles dont la deadline en mémoire a été perdue avec son pod :
  * <ul>
- *   <li>invitation ou attente dont l'échéance est passée depuis {@link Deadline#ROOM_SWEEP_GRACE} : expirée ;</li>
+ *   <li>attente dont l'échéance est passée depuis {@link Deadline#ROOM_SWEEP_GRACE} : expirée ;</li>
  *   <li>préparation sans changement depuis {@link Deadline#ROOM_PREPARATION_STALL} : échec
  *       {@code ROOM_PREPARATION_STALLED} ;</li>
  *   <li>salle terminée non purgée après sa rétention et {@link Deadline#ROOM_SWEEP_GRACE} : purgée.</li>
@@ -49,15 +49,15 @@ public class RoomSweepService {
     public void sweep() {
         Instant now = clock.instant();
         for (RoomIdentifier roomId : rooms.findOpenExpiredBefore(now.minus(Deadline.ROOM_SWEEP_GRACE))) {
-            send(new RoomCommand.ExpireRoomCommand(roomId, now), roomId);
+            send(new RoomCommand.ExpireRoomCommand(roomId), roomId);
         }
         for (RoomIdentifier roomId : rooms.findPreparingUpdatedBefore(now.minus(Deadline.ROOM_PREPARATION_STALL))) {
             failureRecorder.record(roomId, RoomFailureReason.ROOM_PREPARATION_STALLED, "step=sweeper", null);
-            send(new RoomCommand.FailRoomCommand(roomId, RoomFailureReason.ROOM_PREPARATION_STALLED, now), roomId);
+            send(new RoomCommand.FailRoomCommand(roomId, RoomFailureReason.ROOM_PREPARATION_STALLED), roomId);
         }
         Instant purgeBefore = now.minus(Deadline.ROOM_RETENTION).minus(Deadline.ROOM_SWEEP_GRACE);
         for (RoomIdentifier roomId : rooms.findTerminalUpdatedBefore(purgeBefore)) {
-            send(new RoomCommand.PurgeRoomCommand(roomId, now), roomId);
+            send(new RoomCommand.PurgeRoomCommand(roomId), roomId);
         }
     }
 

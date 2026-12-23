@@ -11,9 +11,16 @@ public sealed interface RoomQuery {
     }
 
     /**
-     * Les salles non terminées du joueur (invitations reçues et envoyées, salles en attente ou en préparation), les plus
-     * récentes d'abord, lues une fois : chacune se suit ensuite par {@link GetRoomQuery}.
+     * Les salles non terminées du joueur (en attente ou en préparation), les plus récentes d'abord. Lecture seule : la
+     * veille passe par {@link WatchRoomsQuery}.
      */
     record GetRoomsByPlayerQuery(PlayerIdentifier playerId) implements RoomQuery {
+    }
+
+    /**
+     * Veille des salles du joueur : aucune valeur initiale ({@code null}), puis chaque salle du joueur qui change, tout
+     * statut ({@link Room}).
+     */
+    record WatchRoomsQuery(PlayerIdentifier playerId) implements RoomQuery {
     }
 }

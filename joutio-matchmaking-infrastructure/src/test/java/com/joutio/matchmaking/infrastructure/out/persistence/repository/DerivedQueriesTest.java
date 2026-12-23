@@ -19,7 +19,10 @@ class DerivedQueriesTest {
 
     static Stream<Method> methods() {
         return Stream.of(RoomJpaRepository.class, RoomParticipantJpaRepository.class, MatchmakingJpaRepository.class,
-                        MatchmakingClaimJpaRepository.class)
+                        MatchmakingClaimJpaRepository.class, ChallengeJpaRepository.class,
+                        CommandBlockJpaRepository.class, CommandPlayerTopicXpJpaRepository.class,
+                        CommandTopicQuestionJpaRepository.class, CommandGameSeatJpaRepository.class,
+                        CommandOpenChallengeJpaRepository.class, CommandOpenRoomJpaRepository.class)
                 .flatMap(repository -> Arrays.stream(repository.getDeclaredMethods()))
                 .filter(method -> !method.isAnnotationPresent(Query.class));
     }

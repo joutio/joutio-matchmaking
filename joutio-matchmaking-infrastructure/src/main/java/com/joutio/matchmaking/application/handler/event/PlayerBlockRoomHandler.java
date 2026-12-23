@@ -1,9 +1,13 @@
 package com.joutio.matchmaking.application.handler.event;
 
+import com.joutio.matchmaking.application.port.out.ChallengeRepositoryPort;
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.domain.command.ChallengeCommand;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
+import com.joutio.matchmaking.domain.model.ChallengeCancelReason;
 import com.joutio.matchmaking.domain.model.RoomCancelReason;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
+import com.joutio.matchmaking.domain.query.Challenge;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.player.domain.event.PlayerBlockEvent;
 import org.axonframework.commandhandling.gateway.CommandGateway;
@@ -14,8 +18,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Un blocage (player) met fin aux salles ouvertes entre les deux joueurs, dans les deux sens : défis en attente, salles
- * acceptées pas encore lancées, salons partagés déjà rejoints. Chacune est annulée au nom de son initiateur.
+ * Un blocage (player) met fin, dans les deux sens, aux défis en attente et aux salles ouvertes entre les deux joueurs
+ * (salle d'un défi accepté pas encore lancée, salon partagé déjà rejoint). Chacun est annulé au nom de son lanceur.
  */
 @Component
 @ProcessingGroup("player-block-rooms")
@@ -24,10 +28,14 @@ public class PlayerBlockRoomHandler {
     private static final Logger logger = LoggerFactory.getLogger(PlayerBlockRoomHandler.class);
 
     private final RoomRepositoryPort rooms;
+    private final ChallengeRepositoryPort challenges;
     private final CommandGateway commandGateway;
 
-    public PlayerBlockRoomHandler(RoomRepositoryPort rooms, CommandGateway commandGateway) {
+    public PlayerBlockRoomHandler(RoomRepositoryPort rooms,
+                                  ChallengeRepositoryPort challenges,
+                                  CommandGateway commandGateway) {
         this.rooms = rooms;
+        this.challenges = challenges;
         this.commandGateway = commandGateway;
     }
 
@@ -40,8 +48,14 @@ public class PlayerBlockRoomHandler {
             commandGateway.send(new RoomCommand.CancelRoomCommand(
                     room.roomId(),
                     room.initiatorId(),
-                    RoomCancelReason.PLAYER_BLOCKED,
-                    event.blockedAt()));
+                    RoomCancelReason.PLAYER_BLOCKED));
+        }
+        for (Challenge challenge : challenges.findPendingBetween(blockerId, blockedId)) {
+            logger.info("Défi annulé par un blocage: challengeId={}", challenge.challengeId());
+            commandGateway.send(new ChallengeCommand.CancelChallengeCommand(
+                    challenge.challengeId(),
+                    challenge.challengerId(),
+                    ChallengeCancelReason.PLAYER_BLOCKED));
         }
     }
 }

@@ -9,8 +9,6 @@ import com.joutio.matchmaking.domain.model.BotDifficulty;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
 import com.joutio.matchmaking.domain.model.RoomParticipantRole;
-import com.joutio.matchmaking.domain.model.RoomReminderStage;
-import com.joutio.matchmaking.domain.model.RoomRules;
 import com.joutio.matchmaking.domain.model.RoomStatus;
 import lombok.Builder;
 import org.jmolecules.architecture.cqrs.QueryModel;
@@ -28,8 +26,7 @@ import java.util.function.UnaryOperator;
  * @param participants  l'initiateur d'abord, puis l'invité (nommé à la création ou entré par le lien)
  * @param botDifficulty niveau du bot d'un entraînement
  * @param sourceGameId  partie terminée d'origine d'une revanche
- * @param expiresAt     échéance de l'étape en cours (réponse à l'invitation, puis attente des joueurs)
- * @param remindableAt  prochaine relance possible d'une invitation, sinon {@code null}
+ * @param expiresAt     échéance de l'attente des joueurs
  * @param failureReason motif d'un échec de préparation ({@code FAILED})
  * @param version       séquence du dernier fait appliqué
  */
@@ -46,7 +43,6 @@ public record Room(
         @Nullable GameIdentifier gameId,
         Instant createdAt,
         Instant expiresAt,
-        @Nullable Instant remindableAt,
         @Nullable RoomFailureReason failureReason,
         Instant updatedAt,
         long version
@@ -63,21 +59,16 @@ public record Room(
         if (event.inviteeId() != null) {
             participants.add(new RoomParticipant(event.inviteeId(), RoomParticipantRole.INVITEE, false, null));
         }
-        Instant remindableAt = null;
-        if (event.status() == RoomStatus.INVITED) {
-            remindableAt = RoomRules.nextReminderAt(RoomReminderStage.INVITATION, event.createdAt());
-        }
         return Room.builder()
                 .roomId(event.roomId())
                 .topicId(event.topicId())
                 .origin(event.origin())
                 .botDifficulty(event.botDifficulty())
                 .sourceGameId(event.sourceGameId())
-                .status(event.status())
+                .status(RoomStatus.WAITING_PLAYERS)
                 .participants(participants)
                 .createdAt(event.createdAt())
                 .expiresAt(event.expiresAt())
-                .remindableAt(remindableAt)
                 .updatedAt(event.createdAt())
                 .version(version)
                 .build();
@@ -102,13 +93,6 @@ public record Room(
     public Room apply(RoomEvent event, long version) {
         Room next = switch (event) {
             case RoomEvent.RoomCreatedEvent created -> created(created, version);
-            case RoomEvent.RoomAcceptedEvent accepted -> toBuilder()
-                    .status(RoomStatus.WAITING_PLAYERS)
-                    .expiresAt(accepted.expiresAt())
-                    .remindableAt(null)
-                    .updatedAt(accepted.acceptedAt())
-                    .build();
-            case RoomEvent.RoomDeclinedEvent declined -> withStatus(RoomStatus.DECLINED, declined.declinedAt());
             case RoomEvent.RoomRemindedEvent reminded -> reminded(reminded);
             case RoomEvent.RoomEnteredEvent entered -> entered(entered);
             case RoomEvent.RoomLeftEvent left -> withParticipant(left.playerId(), RoomParticipant::left)
@@ -143,12 +127,6 @@ public record Room(
     }
 
     private Room reminded(RoomEvent.RoomRemindedEvent reminded) {
-        if (reminded.stage() == RoomReminderStage.INVITATION) {
-            return toBuilder()
-                    .remindableAt(reminded.remindableAt())
-                    .updatedAt(reminded.remindedAt())
-                    .build();
-        }
         return withParticipant(reminded.playerId(), participant -> participant.reminded(reminded.remindableAt()))
                 .toBuilder()
                 .updatedAt(reminded.remindedAt())

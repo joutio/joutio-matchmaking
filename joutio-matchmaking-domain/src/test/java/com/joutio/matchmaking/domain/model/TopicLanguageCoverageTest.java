@@ -27,4 +27,14 @@ class TopicLanguageCoverageTest {
         assertEquals(0, coverage.approvedCountFor(Set.of()));
         assertEquals(0, TopicLanguageCoverage.empty().approvedCountFor(Set.of(Language.FR)));
     }
+
+    @Test
+    void of_countsTheApprovedQuestionsWrittenInEveryLanguageOfACombination() {
+        TopicLanguageCoverage coverage = TopicLanguageCoverage.of(List.of(
+                Set.of(Language.FR, Language.EN),
+                Set.of(Language.FR)));
+        assertEquals(2, coverage.approvedCountFor(Set.of(Language.FR)));
+        assertEquals(1, coverage.approvedCountFor(Set.of(Language.FR, Language.EN)));
+        assertEquals(1, coverage.approvedCountFor(Set.of(Language.EN)));
+    }
 }

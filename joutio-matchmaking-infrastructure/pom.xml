@@ -14,7 +14,7 @@
     <artifactId>joutio-matchmaking-infrastructure</artifactId>
 
     <properties>
-        <joutio.theme-domain.version>0.4.1</joutio.theme-domain.version>
+        <joutio.theme-domain.version>0.5.0</joutio.theme-domain.version>
     </properties>
 
     <dependencies>
@@ -26,12 +26,12 @@
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-game-domain</artifactId>
-            <version>0.6.4</version>
+            <version>0.7.0</version>
         </dependency>
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-player-domain</artifactId>
-            <version>0.4.1</version>
+            <version>0.4.4</version>
         </dependency>
         <dependency>
             <groupId>com.joutio</groupId>
@@ -45,7 +45,12 @@
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-identity-domain</artifactId>
-            <version>0.4.1</version>
+            <version>0.5.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.joutio</groupId>
+            <artifactId>joutio-progression-domain</artifactId>
+            <version>0.3.4</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -55,6 +60,17 @@
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-axon-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Tests sur le vrai schéma du service (PostgreSQL) -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

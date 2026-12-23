@@ -12,8 +12,6 @@ import com.joutio.matchmaking.domain.model.RoomCancelReason;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomLeaveReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
-import com.joutio.matchmaking.domain.model.RoomReminderStage;
-import com.joutio.matchmaking.domain.model.RoomStatus;
 import org.jmolecules.event.types.DomainEvent;
 import org.jspecify.annotations.Nullable;
 
@@ -21,7 +19,7 @@ import java.time.Instant;
 import java.util.Set;
 
 /**
- * Faits de la salle : invitation, présence, préparation de la partie et fin. Ceux qui changent la liste des salles d'un
+ * Faits de la salle : présence, préparation de la partie et fin. Ceux qui changent la liste des salles d'un
  * joueur portent ses joueurs humains ({@code roomPlayerIds}) : les consommateurs ne relisent pas la salle.
  */
 public sealed interface RoomEvent extends DomainEvent {
@@ -29,8 +27,8 @@ public sealed interface RoomEvent extends DomainEvent {
     RoomIdentifier roomId();
 
     /**
-     * Salle ouverte : {@code INVITED} pour un défi ou une revanche, sinon {@code WAITING_PLAYERS}, jusqu'à
-     * {@code expiresAt}.
+     * Salle ouverte, en attente de ses joueurs jusqu'à {@code expiresAt}. {@code inviteeId} : l'adversaire d'un défi
+     * accepté, l'apparié ou le bot ; aucun pour un salon partagé.
      */
     record RoomCreatedEvent(
             RoomIdentifier roomId,
@@ -40,32 +38,8 @@ public sealed interface RoomEvent extends DomainEvent {
             RoomOrigin origin,
             @Nullable BotDifficulty botDifficulty,
             @Nullable GameIdentifier sourceGameId,
-            RoomStatus status,
             Instant expiresAt,
             Instant createdAt
-    ) implements RoomEvent {
-    }
-
-    /** L'invité accepte : la salle attend les deux joueurs jusqu'à {@code expiresAt}. */
-    record RoomAcceptedEvent(
-            RoomIdentifier roomId,
-            TopicIdentifier topicId,
-            PlayerIdentifier initiatorId,
-            PlayerIdentifier inviteeId,
-            RoomOrigin origin,
-            Instant expiresAt,
-            Instant acceptedAt
-    ) implements RoomEvent {
-    }
-
-    /** L'invité refuse : la salle se termine. */
-    record RoomDeclinedEvent(
-            RoomIdentifier roomId,
-            TopicIdentifier topicId,
-            PlayerIdentifier initiatorId,
-            PlayerIdentifier inviteeId,
-            RoomOrigin origin,
-            Instant declinedAt
     ) implements RoomEvent {
     }
 
@@ -128,18 +102,11 @@ public sealed interface RoomEvent extends DomainEvent {
     ) implements RoomEvent {
     }
 
-    /**
-     * {@code playerId} relance {@code targetId} : en invitation, le défi est renvoyé ; en présence, l'absent est appelé
-     * (« wizz »). Prochaine relance de ce joueur à {@code remindableAt}.
-     */
+    /** {@code playerId}, présent, appelle {@code targetId}, absent (« wizz ») ; prochain appel à {@code remindableAt}. */
     record RoomRemindedEvent(
             RoomIdentifier roomId,
             PlayerIdentifier playerId,
             PlayerIdentifier targetId,
-            RoomReminderStage stage,
-            TopicIdentifier topicId,
-            @Nullable GameIdentifier sourceGameId,
-            Instant expiresAt,
             Instant remindedAt,
             Instant remindableAt
     ) implements RoomEvent {
@@ -173,7 +140,7 @@ public sealed interface RoomEvent extends DomainEvent {
     ) implements RoomEvent {
     }
 
-    /** L'échéance de l'étape est passée : invitation sans réponse, ou salle jamais lancée. */
+    /** L'échéance est passée : la salle n'a jamais été lancée. */
     record RoomExpiredEvent(
             RoomIdentifier roomId,
             Set<PlayerIdentifier> roomPlayerIds,

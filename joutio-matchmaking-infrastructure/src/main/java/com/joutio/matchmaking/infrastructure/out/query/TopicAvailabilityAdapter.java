@@ -1,7 +1,7 @@
 package com.joutio.matchmaking.infrastructure.out.query;
 
+import com.joutio.matchmaking.application.port.out.TopicAvailabilityPort;
 import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
-import com.joutio.matchmaking.domain.port.out.TopicAvailabilityPort;
 import com.joutio.microservice.core.infrastructure.axon.QueryResponseTypes;
 import com.joutio.theme.domain.model.TopicStatus;
 import com.joutio.theme.domain.query.Topic;

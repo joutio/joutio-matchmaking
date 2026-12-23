@@ -5,7 +5,7 @@ import org.jmolecules.ddd.types.ValueObject;
 
 import java.util.Set;
 
-/** Les joueurs à ne jamais apparier avec le chercheur : ceux en relation de blocage avec lui (préparés par le BFF). */
+/** Les joueurs à ne jamais apparier avec le chercheur : ceux en relation de blocage avec lui (lus côté commande). */
 public record ExcludedPlayers(Set<PlayerIdentifier> values) implements ValueObject {
 
     public ExcludedPlayers {

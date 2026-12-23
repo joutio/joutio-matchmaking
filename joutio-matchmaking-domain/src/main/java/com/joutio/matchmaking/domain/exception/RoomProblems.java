@@ -2,8 +2,8 @@ package com.joutio.matchmaking.domain.exception;
 
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
-import com.joutio.matchmaking.domain.model.RoomOrigin;
-import com.joutio.matchmaking.domain.model.RoomStatus;
+import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
+import com.joutio.microservice.core.domain.exception.BaseProblem;
 import com.joutio.microservice.core.domain.exception.ProblemCategory;
 
 import java.time.Instant;
@@ -49,40 +49,7 @@ public interface RoomProblems {
         }
     }
 
-    /** Personne n'entre tant que l'invité n'a pas accepté le défi. */
-    class RoomInvitationPendingProblem extends RoomProblem {
-        public RoomInvitationPendingProblem(RoomIdentifier roomId) {
-            super(roomId, "urn:joutio:room:invitationPending",
-                    "Défi en attente", "L'invité n'a pas encore accepté ce défi");
-        }
-    }
-
-    /** Accepter ou refuser une invitation qui n'est plus en attente. */
-    class RoomNotInvitationProblem extends RoomProblem {
-        public RoomNotInvitationProblem(RoomIdentifier roomId, RoomStatus status) {
-            super(roomId, "urn:joutio:room:notInvitation", ProblemCategory.BUSINESS_AGGREGATE,
-                    "Défi résolu", "Ce défi n'est plus en attente (" + status + ")",
-                    Map.of("status", status.name()));
-        }
-    }
-
-    class RoomSelfInvitationProblem extends RoomProblem {
-        public RoomSelfInvitationProblem(RoomIdentifier roomId) {
-            super(roomId, "urn:joutio:room:selfInvitation",
-                    "Défi impossible", "Un joueur ne peut pas se défier lui-même");
-        }
-    }
-
-    /** L'invité ne correspond pas à l'origine : un défi nomme son invité, un salon partagé n'en nomme pas. */
-    class RoomInvalidInvitationProblem extends RoomProblem {
-        public RoomInvalidInvitationProblem(RoomIdentifier roomId, RoomOrigin origin) {
-            super(roomId, "urn:joutio:room:invalidInvitation", ProblemCategory.BUSINESS_INVALID_COMMAND,
-                    "Invité incohérent", "L'invité de la salle ne correspond pas à son origine (" + origin + ")",
-                    Map.of("origin", origin.name()));
-        }
-    }
-
-    /** Seul le lanceur relance son invitation ; en salle, seul un joueur présent appelle l'autre. */
+    /** Seul un joueur présent appelle l'autre. */
     class RoomReminderNotAllowedProblem extends RoomProblem {
         public RoomReminderNotAllowedProblem(RoomIdentifier roomId, PlayerIdentifier playerId) {
             super(roomId, "urn:joutio:room:reminderNotAllowed", ProblemCategory.PERMISSION,
@@ -99,12 +66,33 @@ public interface RoomProblems {
         }
     }
 
-    /** Cadence des relances ({@code RoomRules}) : prochaine relance à {@code remindableAt}. */
+    /** Cadence des appels ({@code RoomRules}) : prochain appel à {@code remindableAt}. */
     class RoomReminderCooldownProblem extends RoomProblem {
         public RoomReminderCooldownProblem(RoomIdentifier roomId, Instant remindableAt) {
             super(roomId, "urn:joutio:room:reminderCooldown", ProblemCategory.BUSINESS_INVALID_COMMAND,
                     "Relance trop rapide", "Prochaine relance possible à " + remindableAt,
                     Map.of("remindableAt", remindableAt.toString()));
+        }
+    }
+
+    /** Un salon partagé attend déjà ses joueurs sur ce sujet ({@code roomId}). */
+    class RoomAlreadyOpenOnTopicProblem extends RoomProblem {
+        public RoomAlreadyOpenOnTopicProblem(RoomIdentifier roomId, TopicIdentifier topicId) {
+            super(roomId, "urn:joutio:room:alreadyOpenOnTopic", ProblemCategory.BUSINESS_CONFLICT,
+                    "Room already open on this topic", "A room is already open for this player on this topic",
+                    Map.of("topicId", topicId.value()));
+        }
+    }
+
+    /**
+     * Plafond de salons ouverts du plan ({@code DuelPlan}) : {@code limit} celui du joueur, {@code premiumLimit} celui
+     * de Premium (égaux : Premium ne le monte pas, comme pour les salons contre le bot).
+     */
+    class RoomQuotaExceededProblem extends BaseProblem {
+        public RoomQuotaExceededProblem(int limit, int premiumLimit) {
+            super("urn:joutio:room:quotaExceeded", ProblemCategory.BUSINESS_QUOTA_EXCEEDED,
+                    "Room quota exceeded", "The player has reached the maximum number of open rooms",
+                    Map.of("limit", limit, "premiumLimit", premiumLimit));
         }
     }
 }

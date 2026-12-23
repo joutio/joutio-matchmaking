@@ -1,5 +1,6 @@
 package com.joutio.matchmaking.application.saga;
 
+import com.joutio.matchmaking.application.port.out.MatchmakingPoolPort;
 import com.joutio.matchmaking.domain.command.MatchmakingCommand;
 import com.joutio.matchmaking.domain.command.RoomCommand;
 import com.joutio.matchmaking.domain.event.MatchmakingEvent;
@@ -16,9 +17,7 @@ import com.joutio.matchmaking.domain.model.Rating;
 import com.joutio.matchmaking.domain.model.RoomFailureReason;
 import com.joutio.matchmaking.domain.model.RoomOrigin;
 import com.joutio.matchmaking.domain.model.RoomRules;
-import com.joutio.matchmaking.domain.model.RoomStatus;
 import com.joutio.matchmaking.domain.model.TopicLanguageCoverage;
-import com.joutio.matchmaking.domain.port.out.MatchmakingPoolPort;
 import com.joutio.microservice.core.domain.model.i18n.Language;
 import org.axonframework.test.saga.SagaTestFixture;
 import org.junit.jupiter.api.Test;
@@ -42,8 +41,8 @@ import static org.mockito.Mockito.when;
 class MatchmakingSagaTest {
 
     private static final Instant NOW = Instant.parse("2026-12-09T10:00:00Z");
-    private static final MatchmakingIdentifier TICKET = new MatchmakingIdentifier("ticket-1");
-    private static final MatchmakingIdentifier OTHER_TICKET = new MatchmakingIdentifier("ticket-2");
+    private static final MatchmakingIdentifier MATCHMAKING = new MatchmakingIdentifier("matchmaking-1");
+    private static final MatchmakingIdentifier OTHER_MATCHMAKING = new MatchmakingIdentifier("matchmaking-2");
     private static final PlayerIdentifier ALICE = new PlayerIdentifier("alice");
     private static final PlayerIdentifier BOB = new PlayerIdentifier("bob");
     private static final TopicIdentifier TOPIC = new TopicIdentifier("topic-1");
@@ -52,7 +51,7 @@ class MatchmakingSagaTest {
             new TopicLanguageCoverage.LanguageCoverage(Set.of(Language.FR), RoomRules.QUESTIONS_PER_GAME),
             new TopicLanguageCoverage.LanguageCoverage(Set.of(Language.FR, Language.EN), 3)));
     private static final MatchmakingCandidate BOB_FR =
-            new MatchmakingCandidate(OTHER_TICKET, BOB, Set.of(Language.FR), NOW.minusSeconds(2));
+            new MatchmakingCandidate(OTHER_MATCHMAKING, BOB, Set.of(Language.FR), NOW.minusSeconds(2));
 
     private final MatchmakingPoolPort pool = Mockito.mock(MatchmakingPoolPort.class);
     private final SagaTestFixture<MatchmakingSaga> fixture = new SagaTestFixture<>(MatchmakingSaga.class);
@@ -65,12 +64,12 @@ class MatchmakingSagaTest {
     @Test
     void anOlderCompatibleSearch_isClaimed_andGetsARoom() {
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
-        when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
+        when(pool.claimPair(MATCHMAKING, OTHER_MATCHMAKING)).thenReturn(true);
 
         fixture.givenCurrentTime(NOW)
                 .whenPublishingA(started(ExcludedPlayers.none()))
                 .expectDispatchedCommandsMatching(exactSequenceOf(
-                        messageWithPayload(instanceOf(RoomCommand.CreateRoomCommand.class)),
+                        messageWithPayload(instanceOf(RoomCommand.CreateMatchedRoomCommand.class)),
                         andNoMore()))
                 .expectScheduledDeadlineWithName(
                         Deadline.MATCHMAKING_ROOM_CREATION_TIMEOUT,
@@ -90,7 +89,7 @@ class MatchmakingSagaTest {
 
     @Test
     void languagesTheTopicDoesNotCover_areSkipped() {
-        MatchmakingCandidate bobEn = new MatchmakingCandidate(OTHER_TICKET, BOB, Set.of(Language.EN), NOW.minusSeconds(2));
+        MatchmakingCandidate bobEn = new MatchmakingCandidate(OTHER_MATCHMAKING, BOB, Set.of(Language.EN), NOW.minusSeconds(2));
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(bobEn));
 
         fixture.givenNoPriorActivity()
@@ -100,7 +99,7 @@ class MatchmakingSagaTest {
 
     @Test
     void aNewerSearch_waitsToBeFound() {
-        MatchmakingCandidate newer = new MatchmakingCandidate(OTHER_TICKET, BOB, Set.of(Language.FR), NOW.plusSeconds(1));
+        MatchmakingCandidate newer = new MatchmakingCandidate(OTHER_MATCHMAKING, BOB, Set.of(Language.FR), NOW.plusSeconds(1));
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(newer));
 
         fixture.givenNoPriorActivity()
@@ -116,7 +115,7 @@ class MatchmakingSagaTest {
         fixture.givenCurrentTime(NOW)
                 .andThenAPublished(started(ExcludedPlayers.none()))
                 .whenTimeAdvancesTo(deadlineAt)
-                .expectDispatchedCommands(new MatchmakingCommand.ExpireMatchmakingCommand(TICKET, deadlineAt));
+                .expectDispatchedCommands(new MatchmakingCommand.ExpireMatchmakingCommand(MATCHMAKING));
     }
 
     @Test
@@ -124,20 +123,20 @@ class MatchmakingSagaTest {
         when(pool.candidates(TOPIC, RATING, ALICE, 10))
                 .thenReturn(List.of())
                 .thenReturn(List.of(BOB_FR));
-        when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
+        when(pool.claimPair(MATCHMAKING, OTHER_MATCHMAKING)).thenReturn(true);
 
         fixture.givenCurrentTime(NOW)
                 .andThenAPublished(started(ExcludedPlayers.none()))
                 .whenTimeAdvancesTo(NOW.plus(Deadline.MATCHMAKING_RETRY_INTERVAL))
                 .expectDispatchedCommandsMatching(exactSequenceOf(
-                        messageWithPayload(instanceOf(RoomCommand.CreateRoomCommand.class)),
+                        messageWithPayload(instanceOf(RoomCommand.CreateMatchedRoomCommand.class)),
                         andNoMore()));
-        verify(pool).claimPair(TICKET, OTHER_TICKET);
+        verify(pool).claimPair(MATCHMAKING, OTHER_MATCHMAKING);
     }
 
     @Test
     void aSearchClaimedAsCandidateStopsRetryingInsteadOfFailingOnTheClaim() {
-        when(pool.isClaimed(TICKET)).thenReturn(true);
+        when(pool.isClaimed(MATCHMAKING)).thenReturn(true);
 
         fixture.givenCurrentTime(NOW)
                 .andThenAPublished(started(ExcludedPlayers.none()))
@@ -149,30 +148,29 @@ class MatchmakingSagaTest {
 
     @Test
     void theRoomCreated_matchesBothSearches() {
-        RoomIdentifier roomId = new RoomIdentifier("room-" + TICKET.value());
+        RoomIdentifier roomId = new RoomIdentifier("room-" + MATCHMAKING.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
-        when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
+        when(pool.claimPair(MATCHMAKING, OTHER_MATCHMAKING)).thenReturn(true);
 
         fixture.givenAPublished(started(ExcludedPlayers.none()))
                 .whenPublishingA(new RoomEvent.RoomCreatedEvent(roomId, TOPIC, ALICE, BOB, RoomOrigin.MATCHMAKING, null,
-                        null, RoomStatus.WAITING_PLAYERS, NOW.plus(RoomRules.WAITING_EXPIRY), NOW))
+                        null, NOW.plus(RoomRules.WAITING_EXPIRY), NOW))
                 .expectDispatchedCommands(
-                        new MatchmakingCommand.MarkMatchmakingMatchedCommand(TICKET, BOB, roomId, NOW),
-                        new MatchmakingCommand.MarkMatchmakingMatchedCommand(OTHER_TICKET, ALICE, roomId, NOW));
+                        new MatchmakingCommand.MarkMatchmakingMatchedCommand(MATCHMAKING, BOB, roomId),
+                        new MatchmakingCommand.MarkMatchmakingMatchedCommand(OTHER_MATCHMAKING, ALICE, roomId));
     }
 
     @Test
     void aFailedRoom_failsBothSearches() {
-        RoomIdentifier roomId = new RoomIdentifier("room-" + TICKET.value());
+        RoomIdentifier roomId = new RoomIdentifier("room-" + MATCHMAKING.value());
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of(BOB_FR));
-        when(pool.claimPair(TICKET, OTHER_TICKET)).thenReturn(true);
+        when(pool.claimPair(MATCHMAKING, OTHER_MATCHMAKING)).thenReturn(true);
 
         fixture.givenAPublished(started(ExcludedPlayers.none()))
                 .whenPublishingA(new RoomEvent.RoomFailedEvent(roomId, RoomFailureReason.QUESTION_DRAW_FAILED, NOW))
                 .expectDispatchedCommands(
-                        new MatchmakingCommand.FailMatchmakingCommand(TICKET, MatchmakingFailureReason.ROOM_FAILED, NOW),
-                        new MatchmakingCommand.FailMatchmakingCommand(OTHER_TICKET, MatchmakingFailureReason.ROOM_FAILED,
-                                NOW));
+                        new MatchmakingCommand.FailMatchmakingCommand(MATCHMAKING, MatchmakingFailureReason.ROOM_FAILED),
+                        new MatchmakingCommand.FailMatchmakingCommand(OTHER_MATCHMAKING, MatchmakingFailureReason.ROOM_FAILED));
     }
 
     @Test
@@ -180,13 +178,13 @@ class MatchmakingSagaTest {
         when(pool.candidates(TOPIC, RATING, ALICE, 10)).thenReturn(List.of());
 
         fixture.givenAPublished(started(ExcludedPlayers.none()))
-                .whenPublishingA(new MatchmakingEvent.MatchmakingExpiredEvent(TICKET, NOW))
+                .whenPublishingA(new MatchmakingEvent.MatchmakingExpiredEvent(MATCHMAKING, NOW))
                 .expectScheduledDeadlineWithName(Deadline.MATCHMAKING_RETENTION, Deadline.MATCHMAKING_PURGE)
                 .expectNoScheduledDeadlineWithName(NOW.plus(MatchmakingRules.SEARCH_WINDOW), Deadline.MATCHMAKING_SEARCH);
     }
 
     private static MatchmakingEvent.MatchmakingStartedEvent started(ExcludedPlayers excludedPlayers) {
-        return new MatchmakingEvent.MatchmakingStartedEvent(TICKET, ALICE, TOPIC, RATING, Set.of(Language.FR),
+        return new MatchmakingEvent.MatchmakingStartedEvent(MATCHMAKING, ALICE, TOPIC, RATING, Set.of(Language.FR),
                 COVERAGE, excludedPlayers, NOW, NOW.plus(MatchmakingRules.SEARCH_WINDOW));
     }
 }

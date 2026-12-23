@@ -1,5 +1,6 @@
 package com.joutio.matchmaking.infrastructure.out.query;
 
+import com.joutio.matchmaking.application.port.out.QuestionDrawPort;
 import com.joutio.matchmaking.domain.identifier.QuestionIdentifier;
 import com.joutio.matchmaking.domain.identifier.TopicIdentifier;
 import com.joutio.matchmaking.domain.model.Choice;
@@ -14,7 +15,6 @@ import com.joutio.matchmaking.domain.model.QuestionDifficulty;
 import com.joutio.matchmaking.domain.model.QuestionSnapshot;
 import com.joutio.matchmaking.domain.model.QuestionText;
 import com.joutio.matchmaking.domain.model.RoomRules;
-import com.joutio.matchmaking.domain.port.out.QuestionDrawPort;
 import com.joutio.microservice.core.domain.model.i18n.Language;
 import com.joutio.microservice.core.infrastructure.axon.QueryResponseTypes;
 import com.joutio.theme.domain.model.QuestionChoice;

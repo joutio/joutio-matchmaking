@@ -1,9 +1,9 @@
 package com.joutio.matchmaking.infrastructure.out.persistence.adapter;
 
+import com.joutio.matchmaking.application.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.identifier.PlayerIdentifier;
 import com.joutio.matchmaking.domain.identifier.RoomIdentifier;
 import com.joutio.matchmaking.domain.model.RoomStatus;
-import com.joutio.matchmaking.domain.port.out.RoomRepositoryPort;
 import com.joutio.matchmaking.domain.query.Room;
 import com.joutio.matchmaking.infrastructure.out.persistence.entity.RoomJpaEntity;
 import com.joutio.matchmaking.infrastructure.out.persistence.entity.RoomParticipantJpaEntity;
