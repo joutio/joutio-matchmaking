@@ -1,3 +1,9 @@
+## [0.5.1](https://github.com/joutio/joutio-matchmaking/compare/v0.5.0...v0.5.1) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** pin the final domain releases ([2c62b16](https://github.com/joutio/joutio-matchmaking/commit/2c62b167c03ddb99244ac5983bc52d2e9b531721))
+
 ## [0.5.0](https://github.com/joutio/joutio-matchmaking/compare/v0.4.5...v0.5.0) (2026-12-23)
 
 ### ⚠ BREAKING CHANGES
