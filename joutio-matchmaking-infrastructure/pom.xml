@@ -26,12 +26,12 @@
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-game-domain</artifactId>
-            <version>0.7.0</version>
+            <version>0.7.1</version>
         </dependency>
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-player-domain</artifactId>
-            <version>0.4.4</version>
+            <version>0.5.0</version>
         </dependency>
         <dependency>
             <groupId>com.joutio</groupId>
@@ -50,7 +50,7 @@
         <dependency>
             <groupId>com.joutio</groupId>
             <artifactId>joutio-progression-domain</artifactId>
-            <version>0.3.4</version>
+            <version>0.4.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
