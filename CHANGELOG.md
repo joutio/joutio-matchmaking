@@ -1,3 +1,16 @@
+## [0.5.0](https://github.com/joutio/joutio-matchmaking/compare/v0.4.5...v0.5.0) (2026-12-23)
+
+### ⚠ BREAKING CHANGES
+
+* domain contracts reshaped for the BFF screens; schema reset (V1 only).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SY4koa9iWd37JKs7uutTNQ
+
+### Features
+
+* judge rooms, challenges and searches in the service and serve their reads ([6ca1d7e](https://github.com/joutio/joutio-matchmaking/commit/6ca1d7eda0c0259696f192e7d0b1768af7cfb351))
+
 ## [0.4.5](https://github.com/joutio/joutio-matchmaking/compare/v0.4.4...v0.4.5) (2026-12-15)
 
 ### Bug Fixes
